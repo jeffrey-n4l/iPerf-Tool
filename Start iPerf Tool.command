@@ -1,8 +1,8 @@
 #!/bin/bash
-# Double-click to start the School Bandwidth Tester on a Mac.
+# Double-click to start the iPerf Tool on a Mac.
 # The first run sets everything up (about a minute); later runs start straight away.
 
-APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$(cd "$(dirname "$0")" && pwd)/app"
 VENV="$HOME/.venvs/iperf-tool"
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -26,7 +26,7 @@ fi
 
 cd "$APP_DIR"
 nohup "$VENV/bin/python" iperf_gui.py >/dev/null 2>"$VENV/last_error.log" &
-echo "Bandwidth Tester started. You can close this Terminal window."
+echo "iPerf Tool started. You can close this Terminal window."
 # Close this Terminal window automatically.
-osascript -e 'tell application "Terminal" to close (every window whose name contains "Start Bandwidth Tester")' >/dev/null 2>&1 &
+osascript -e 'tell application "Terminal" to close (every window whose name contains "Start iPerf Tool")' >/dev/null 2>&1 &
 exit 0

@@ -1,8 +1,8 @@
 @echo off
-REM Double-click to start the School Bandwidth Tester on Windows.
+REM Double-click to start the iPerf Tool on Windows.
 REM The first run sets everything up (about a minute); later runs start straight away.
 
-set "APP_DIR=%~dp0"
+set "APP_DIR=%~dp0app\"
 set "VENV=%USERPROFILE%\.venvs\iperf-tool"
 
 where py >nul 2>nul && (set "PY=py -3") || (set "PY=python")

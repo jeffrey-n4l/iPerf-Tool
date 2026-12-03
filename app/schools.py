@@ -1,6 +1,7 @@
 """School list: firewall hostname + management IP (and the school's name, if the file has one).
 
-The app looks for a file next to itself named schools.csv (or .tsv / .txt / .xlsx). Columns are
+The app looks for schools.csv (or .tsv / .txt / .xlsx) in the main iPerf Tool folder, one level
+above the app/ folder that holds the code (and, failing that, inside app/). Columns are
 found by their headings, so the order doesn't matter:
 
     hostname    - a heading containing "host" or "device"        e.g. n4l-exampleschl-123-4567-fw1
@@ -19,7 +20,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
+CODE_DIR = Path(__file__).resolve().parent   # .../iPerf Tool/app
+DATA_DIR = CODE_DIR.parent                     # .../iPerf Tool  (school list + saved names live here)
 CANDIDATES = ("schools.csv", "schools.tsv", "schools.txt", "schools.xlsx")
 
 
@@ -42,7 +44,7 @@ class School:
 
 
 def find_school_file() -> Path | None:
-    return next((APP_DIR / n for n in CANDIDATES if (APP_DIR / n).exists()), None)
+    return next((d / n for d in (DATA_DIR, CODE_DIR) for n in CANDIDATES if (d / n).exists()), None)
 
 
 def _rows(path: Path) -> list[list[str]]:
@@ -99,7 +101,7 @@ def load_schools(path: Path | None = None) -> list[School]:
     return sorted(out, key=lambda s: s.display.lower())
 
 
-NAMES_FILE = APP_DIR / "school_names.json"
+NAMES_FILE = DATA_DIR / "school_names.json"
 
 
 def load_report_names() -> dict[str, str]:
