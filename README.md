@@ -43,6 +43,10 @@ Passwords are only kept while the app is open and are never saved.
 
 The list is deliberately kept out of git: it holds 2,500+ firewall management IPs. Share it only through N4L channels; colleagues put it in `src/data/`.
 
+## Lab settings
+
+`src/data/lab.json` holds the iperf server's address, SSH port and username. It is also kept out of git. To set it up, copy `src/data/lab.example.json` to `src/data/lab.json` and fill in the real values (get them from the team).
+
 The names typed into **Name on report** are saved per person, outside the tool folder:
 
 - Mac: `~/Library/Application Support/iPerf Tool/school_names.json`
@@ -50,7 +54,7 @@ The names typed into **Name on report** are saved per person, outside the tool f
 
 ## Fixed settings
 
-- **iperf server:** 198.51.100.10, port 2222, user iperf (only the password is asked).
+- **iperf server:** address, SSH port and username come from `src/data/lab.json` (only the password is asked).
 - **iperf3:** port 5201, 1400-byte UDP packets, 1-second reports, Reverse mode (VM-A sends, VM-B receives). Forward mode measures the same loop through the school, but Reverse gives live per-second results.
 - **Firewall:** the port in zone INTERNET is used as the WAN. Its counters are read every 2 s by default ("Sample every").
 

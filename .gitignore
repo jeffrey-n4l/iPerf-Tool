@@ -18,3 +18,5 @@ dist/
 # school_names.json now lives in each user's settings folder; ignored here in case an old copy turns up.
 schools.csv
 school_names.json
+# Lab server address / SSH port / username
+lab.json

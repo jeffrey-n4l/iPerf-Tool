@@ -1,8 +1,7 @@
 """SSH into the lab iperf client (VM-B), run iperf3 against a school's WAN IP, and parse the output live.
 
-Path: VM-B -> lab firewall (SNAT) -> internet -> school Palo Alto WAN :5201
-      (reflects: DNAT to lab firewall :15201, SNAT to school WAN IP)
-      -> internet -> lab firewall VIP :15201 -> VM-A iperf3 server :5201
+Path: lab -> internet -> school Palo Alto WAN port (reflects the traffic straight back out)
+      -> internet -> lab iperf3 server (VM-A)
 """
 
 from __future__ import annotations
@@ -38,10 +37,10 @@ SERIES = ("Forward", "Reverse")
 
 @dataclass
 class TestConfig:
-    # SSH jump server
-    ssh_host: str = "198.51.100.10"
-    ssh_port: int = 2222
-    ssh_user: str = "iperf"
+    # SSH to the lab's iperf client (VM-B). Filled in from src/data/lab.json, which isn't in git.
+    ssh_host: str = ""
+    ssh_port: int = 22
+    ssh_user: str = ""
     ssh_password: str = ""
     # Target
     target: str = ""
@@ -54,7 +53,7 @@ class TestConfig:
     streams: int = 8                # -P
     length: int | None = 1400       # -l (UDP only)
     direction: str = "reverse"      # reverse / forward / both
-    port: int = 5201                # -p  school WAN :5201 -> Palo Alto DNAT -> lab firewall :15201 -> VM-A :5201
+    port: int = 5201                # -p  school WAN port; the school's Palo Alto reflects it back to the lab
     interval: int = 1               # -i
 
     def per_stream_mbps(self) -> float:
@@ -65,7 +64,7 @@ class TestConfig:
         """Multiply an iperf3 (payload-only) rate by this to get the on-the-wire rate the firewall counts.
 
         UDP: each datagram adds 20 IP + 8 UDP + 14 Ethernet = 42 bytes (checked against the
-        Example School firewall counters: 500-byte payloads were counted as 542 bytes each).
+        real firewall counters: 500-byte payloads were counted as 542 bytes each).
         TCP: a 1448-byte segment adds 20 IP + 32 TCP (with timestamps) + 14 Ethernet = 66 bytes.
         """
         if self.protocol == "UDP":
@@ -79,8 +78,10 @@ class TestConfig:
     def validate(self) -> None:
         if not self.target or not HOST_RE.match(self.target):
             raise ValueError("School IP is missing or contains invalid characters.")
+        if not self.ssh_host:
+            raise ValueError("The iperf server address isn't set (src/data/lab.json).")
         if not HOST_RE.match(self.ssh_host):
-            raise ValueError("SSH host contains invalid characters.")
+            raise ValueError("The iperf server address in src/data/lab.json contains invalid characters.")
         if not self.ssh_password:
             raise ValueError("Enter the SSH password.")
         if self.duration < 1:
@@ -248,10 +249,10 @@ class IperfParser:
 
 FRIENDLY_ERRORS = [
     ("unable to connect to server", "iperf3 could not complete the loop. Check that the reflection NAT and "
-                                    "security rules are ENABLED on the school's Palo Alto (DNAT 5201 → lab firewall 15201) "
-                                    "and iperf3 -s is running on VM-A (10.0.0.1)."),
+                                    "security rules are ENABLED on the school's Palo Alto "
+                                    "and iperf3 -s is running on the lab server (VM-A)."),
     ("connection refused", "The connection was refused. Check the Palo Alto reflection rules are enabled "
-                           "and iperf3 -s is running on VM-A (10.0.0.1)."),
+                           "and iperf3 -s is running on the lab server (VM-A)."),
     ("the server is busy", "VM-A's iperf3 server is busy with another test. Try again shortly."),
     ("command not found", "iperf3 is not installed on the SSH server."),
     ("unrecognized option", "The iperf3 version on the SSH server doesn't support one of the options "

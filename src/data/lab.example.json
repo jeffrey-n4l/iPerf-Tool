@@ -1,0 +1,5 @@
+{
+  "ssh_host": "iperf-client.example.net",
+  "ssh_port": 22,
+  "ssh_user": "iperf"
+}

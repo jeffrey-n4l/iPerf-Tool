@@ -150,3 +150,29 @@ def save_report_name(hostname: str, name: str) -> None:
         NAMES_FILE.write_text(json.dumps(names, indent=1, sort_keys=True), encoding="utf-8")
     except OSError:
         pass   # remembering names is a convenience; never block saving the report
+
+
+# ---------------------------------------------------------------- lab connection settings
+
+LAB_FILE = DATA_DIR / "lab.json"
+
+
+@dataclass
+class LabSettings:
+    """Where the lab's iperf client (VM-B) is reached over SSH. Kept in src/data/lab.json, not in git."""
+    ssh_host: str
+    ssh_port: int = 22
+    ssh_user: str = ""
+
+
+def load_lab_settings() -> LabSettings:
+    """Read src/data/lab.json. Raises ValueError with a plain explanation if it's missing or wrong."""
+    if not LAB_FILE.exists():
+        raise ValueError("Lab settings are missing. Copy src/data/lab.example.json to src/data/lab.json "
+                         "and fill in the iperf server's address, SSH port and username.")
+    try:
+        data = json.loads(LAB_FILE.read_text(encoding="utf-8"))
+        return LabSettings(ssh_host=str(data["ssh_host"]).strip(), ssh_port=int(data.get("ssh_port", 22)),
+                           ssh_user=str(data.get("ssh_user", "")).strip())
+    except (ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"src/data/lab.json couldn't be read ({e}).")

@@ -126,4 +126,4 @@ The app also compares packet counts at four points:
 | Packets the firewall sent back out (out) | 1,458,746 |
 | Packets that got back to the lab | 391,180 |
 
-Wherever the number drops the most is where the loss happened. In this Example School example, it's after the firewall, on the upload side.
+Wherever the number drops the most is where the loss happened. In this example, it's after the firewall, on the upload side.

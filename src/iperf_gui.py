@@ -20,7 +20,7 @@ from matplotlib.figure import Figure  # noqa: E402
 from firewall_monitor import (FirewallPoller, FwSample, PanApiError, PanFirewall,  # noqa: E402
                               default_wan, interface_ipv4, loss_breakdown, window_packets, window_stats)
 from iperf_runner import Interval, Summary, TestConfig, TestResult, run_test  # noqa: E402
-from schools import load_report_names, load_schools, save_report_name  # noqa: E402
+from schools import load_lab_settings, load_report_names, load_schools, save_report_name  # noqa: E402
 from report import build_pdf, build_technical_pdf, default_filename, draw_wan_chart  # noqa: E402
 
 APP_TITLE = "School Bandwidth Tester"
@@ -47,6 +47,10 @@ class App(ctk.CTk):
             self.school_error = None
         except Exception as e:                      # bad file: keep going without a list
             self.schools, self.school_error = [], str(e)
+        try:
+            self.lab, self.lab_error = load_lab_settings(), None
+        except ValueError as e:                     # no lab.json yet: explain when a test is started
+            self.lab, self.lab_error = None, str(e)
         self.school_by_label = {s.display: s for s in self.schools}
         self.school_labels = list(self.school_by_label)
 
@@ -281,7 +285,10 @@ class App(ctk.CTk):
 
     def _config(self) -> TestConfig:
         v = {k: var.get().strip() for k, var in self.vars.items()}
+        lab = self.lab
         return TestConfig(
+            ssh_host=lab.ssh_host if lab else "", ssh_port=lab.ssh_port if lab else 22,
+            ssh_user=lab.ssh_user if lab else "",
             ssh_password=self.vars["ssh_password"].get(),
             target=v["target"], school_name=self._selected_school_name(),
             protocol=v["protocol"], duration=int(v["duration"]),
@@ -360,6 +367,9 @@ class App(ctk.CTk):
 
     def _start(self):
         if self.running:
+            return
+        if self.lab_error:
+            messagebox.showerror(APP_TITLE, self.lab_error)
             return
         try:
             cfg = self._config()
