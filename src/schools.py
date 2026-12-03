@@ -1,28 +1,42 @@
 """School list: firewall hostname + management IP (and the school's name, if the file has one).
 
-The app looks for schools.csv (or .tsv / .txt / .xlsx) in the main iPerf Tool folder, one level
-above the app/ folder that holds the code (and, failing that, inside app/). Columns are
-found by their headings, so the order doesn't matter:
+The app looks for schools.csv (or .tsv / .txt / .xlsx) in src/data/ (and, for older copies, in the
+main iPerf Tool folder). Columns are found by their headings, so the order doesn't matter:
 
     hostname    - a heading containing "host" or "device"        e.g. n4l-exampleschl-123-4567-fw1
     mgmt IP     - a heading containing "ip" / "mgmt" / "management"  e.g. 10.20.30.40
     school name - (optional) a heading containing "school" or "name" (but not "host")
     model       - (optional) a heading containing "model"
 
-Names typed into "Name on report" are remembered per hostname in school_names.json.
+Names typed into "Name on report" are remembered per hostname in school_names.json, kept in the
+user's own settings folder (not in the shared tool folder):
+    Mac:      ~/Library/Application Support/iPerf Tool/school_names.json
+    Windows:  %APPDATA%\\iPerf Tool\\school_names.json
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import os
 import re
+import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-CODE_DIR = Path(__file__).resolve().parent   # .../iPerf Tool/app
-DATA_DIR = CODE_DIR.parent                     # .../iPerf Tool  (school list + saved names live here)
+CODE_DIR = Path(__file__).resolve().parent    # .../iPerf Tool/src
+DATA_DIR = CODE_DIR / "data"                   # .../iPerf Tool/src/data  (school list)
+TOOL_DIR = CODE_DIR.parent                     # .../iPerf Tool  (older copies kept the list here)
 CANDIDATES = ("schools.csv", "schools.tsv", "schools.txt", "schools.xlsx")
+
+
+def _settings_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA", Path.home())) / "iPerf Tool"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "iPerf Tool"
+    return Path.home() / ".config" / "iperf-tool"
 
 
 @dataclass
@@ -44,7 +58,7 @@ class School:
 
 
 def find_school_file() -> Path | None:
-    return next((d / n for d in (DATA_DIR, CODE_DIR) for n in CANDIDATES if (d / n).exists()), None)
+    return next((d / n for d in (DATA_DIR, TOOL_DIR) for n in CANDIDATES if (d / n).exists()), None)
 
 
 def _rows(path: Path) -> list[list[str]]:
@@ -101,10 +115,25 @@ def load_schools(path: Path | None = None) -> list[School]:
     return sorted(out, key=lambda s: s.display.lower())
 
 
-NAMES_FILE = DATA_DIR / "school_names.json"
+NAMES_FILE = _settings_dir() / "school_names.json"
+_OLD_NAMES_FILES = (TOOL_DIR / "school_names.json", CODE_DIR / "school_names.json")
+
+
+def _migrate_old_names() -> None:
+    """Move a school_names.json left in the tool folder by an older version into the settings folder."""
+    if NAMES_FILE.exists():
+        return
+    old = next((f for f in _OLD_NAMES_FILES if f.exists()), None)
+    if old:
+        try:
+            NAMES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old), NAMES_FILE)
+        except OSError:
+            pass
 
 
 def load_report_names() -> dict[str, str]:
+    _migrate_old_names()
     try:
         return json.loads(NAMES_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -117,6 +146,7 @@ def save_report_name(hostname: str, name: str) -> None:
         return
     names[hostname] = name
     try:
+        NAMES_FILE.parent.mkdir(parents=True, exist_ok=True)
         NAMES_FILE.write_text(json.dumps(names, indent=1, sort_keys=True), encoding="utf-8")
     except OSError:
         pass   # remembering names is a convenience; never block saving the report

@@ -10,10 +10,10 @@ How it works, step by step: [docs/how-it-works.md](docs/how-it-works.md)
 iPerf Tool/
 ├── Start iPerf Tool.command          Double-click to start (Mac)
 ├── Start iPerf Tool (Windows).bat    Double-click to start (Windows)
-├── schools.csv                       School firewall list (not in git, see below)
 ├── README.md
 ├── docs/                             How it works (guide + diagram)
-└── app/                              The program itself (no need to open)
+└── src/                              The program itself (no need to open)
+    └── data/schools.csv              School firewall list (not in git, see below)
 ```
 
 ## Starting the app
@@ -39,9 +39,14 @@ Passwords are only kept while the app is open and are never saved.
 
 ## School list
 
-`schools.csv` is the "IP Range Discovery" export (Management IP, hostname, model, sw_version). To update it, replace the file with a newer export under the same name. Any CSV/TSV/Excel file with a hostname column and a management IP column works.
+`src/data/schools.csv` is the "IP Range Discovery" export (Management IP, hostname, model, sw_version). To update it, replace the file with a newer export under the same name. Any CSV/TSV/Excel file with a hostname column and a management IP column works.
 
-`schools.csv` and `school_names.json` (the saved report names) are deliberately kept out of git: the list holds 2,500+ firewall management IPs. Share it only through N4L channels.
+The list is deliberately kept out of git: it holds 2,500+ firewall management IPs. Share it only through N4L channels; colleagues put it in `src/data/`.
+
+The names typed into **Name on report** are saved per person, outside the tool folder:
+
+- Mac: `~/Library/Application Support/iPerf Tool/school_names.json`
+- Windows: `%APPDATA%\iPerf Tool\school_names.json`
 
 ## Fixed settings
 
@@ -51,7 +56,7 @@ Passwords are only kept while the app is open and are never saved.
 
 ## For developers
 
-The code is in `app/`:
+The code is in `src/`:
 
 | File | What it does |
 |---|---|
@@ -68,9 +73,9 @@ python3 -m venv ~/.venvs/iperf-tool
 ```
 
 ```bash
-~/.venvs/iperf-tool/bin/pip install -r app/requirements.txt
+~/.venvs/iperf-tool/bin/pip install -r src/requirements.txt
 ```
 
 ```bash
-~/.venvs/iperf-tool/bin/python app/iperf_gui.py
+~/.venvs/iperf-tool/bin/python src/iperf_gui.py
 ```

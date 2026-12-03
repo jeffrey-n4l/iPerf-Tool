@@ -14,7 +14,7 @@ dist/
 *.pdf
 
 # Local data, kept out of version control on purpose:
-# schools.csv is the internal firewall inventory (2,500+ management IPs),
-# school_names.json holds the report names typed into the app.
+# schools.csv (in src/data/) is the internal firewall inventory (2,500+ management IPs).
+# school_names.json now lives in each user's settings folder; ignored here in case an old copy turns up.
 schools.csv
 school_names.json

@@ -171,7 +171,7 @@ class App(ctk.CTk):
         if self.school_error:
             return f"School list couldn't be read: {self.school_error}"
         if not self.schools:
-            return "No school list found (schools.csv). Type the school name and fill in the details below."
+            return "No school list found: put schools.csv in the src/data folder. Or type the school name and fill in the details below."
         return f"{len(self.schools)} schools · type to search"
 
     def _filter_schools(self, event=None):

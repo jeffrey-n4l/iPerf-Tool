@@ -2,7 +2,7 @@
 # Double-click to start the iPerf Tool on a Mac.
 # The first run sets everything up (about a minute); later runs start straight away.
 
-APP_DIR="$(cd "$(dirname "$0")" && pwd)/app"
+APP_DIR="$(cd "$(dirname "$0")" && pwd)/src"
 VENV="$HOME/.venvs/iperf-tool"
 
 if ! command -v python3 >/dev/null 2>&1; then
