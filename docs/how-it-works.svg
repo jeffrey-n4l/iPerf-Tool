@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1215" viewBox="0 0 900 1215" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3f9a3a"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c98a00"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #d1d5db; stroke-width: 1.2; }
+      .manual { fill: #f9fafb; stroke: #9ca3af; stroke-width: 1.2; stroke-dasharray: 6 4; }
+      .num { fill: #0f2a44; }
+      .numtext { fill: #ffffff; font-size: 15px; font-weight: 700; }
+      .title { fill: #111827; font-size: 16px; font-weight: 700; }
+      .desc { fill: #4b5563; font-size: 13.5px; }
+      .small { fill: #4b5563; font-size: 12.5px; }
+      .node { fill: #f3f6fa; stroke: #94a3b8; stroke-width: 1.2; }
+      .cloud { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.2; }
+      .flow { stroke: #6b7280; stroke-width: 1.6; fill: none; }
+      .link { stroke: #9ca3af; stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="900" height="1215" fill="#ffffff"/>
+
+  <text x="50" y="48" fill="#0f2a44" font-size="26" font-weight="700">How the iPerf Tool works</text>
+
+  <!-- Before you start -->
+  <rect class="manual" x="50" y="72" width="800" height="56" rx="10"/>
+  <text class="title" x="70" y="96" font-size="14">Before you start (manual)</text>
+  <text class="desc" x="70" y="116">Connect the N4L VPN  ·  Turn on the test (reflection) rules on the school's Palo Alto</text>
+  <line class="flow" x1="450" y1="128" x2="450" y2="150" marker-end="url(#arrow)"/>
+
+  <!-- Step 1 -->
+  <rect class="box" x="50" y="152" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="184" r="16"/><text class="numtext" x="84" y="189" text-anchor="middle">1</text>
+  <text class="title" x="114" y="178">Open the app</text>
+  <text class="desc" x="114" y="199">Loads the list of school firewalls (hostname + management IP)</text>
+  <line class="flow" x1="450" y1="216" x2="450" y2="238" marker-end="url(#arrow)"/>
+
+  <!-- Step 2 -->
+  <rect class="box" x="50" y="240" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="272" r="16"/><text class="numtext" x="84" y="277" text-anchor="middle">2</text>
+  <text class="title" x="114" y="266">Enter your passwords</text>
+  <text class="desc" x="114" y="287">Firewall API username + password  ·  iperf server (SSH) password  ·  kept only while the app is open</text>
+  <line class="flow" x1="450" y1="304" x2="450" y2="326" marker-end="url(#arrow)"/>
+
+  <!-- Step 3 -->
+  <rect class="box" x="50" y="328" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="360" r="16"/><text class="numtext" x="84" y="365" text-anchor="middle">3</text>
+  <text class="title" x="114" y="354">Pick the school</text>
+  <text class="desc" x="114" y="375">App logs in to its firewall, finds the INTERNET port and reads its IP  →  the school's WAN IP (test target)</text>
+  <line class="flow" x1="450" y1="392" x2="450" y2="414" marker-end="url(#arrow)"/>
+
+  <!-- Step 4 -->
+  <rect class="box" x="50" y="416" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="448" r="16"/><text class="numtext" x="84" y="453" text-anchor="middle">4</text>
+  <text class="title" x="114" y="442">Choose the test size</text>
+  <text class="desc" x="114" y="463">UDP or TCP  ·  duration  ·  speed per stream × number of streams  (e.g. 100 Mbps × 8 = 800 Mbps)</text>
+  <line class="flow" x1="450" y1="480" x2="450" y2="502" marker-end="url(#arrow)"/>
+
+  <!-- Step 5: the test -->
+  <rect class="box" x="50" y="504" width="800" height="340" rx="10"/>
+  <circle class="num" cx="84" cy="536" r="16"/><text class="numtext" x="84" y="541" text-anchor="middle">5</text>
+  <text class="title" x="114" y="530">Run the test</text>
+  <text class="desc" x="114" y="551">Test traffic makes a loop through the school; the app watches both ends at the same time</text>
+
+  <!-- lab sends -->
+  <rect class="node" x="80" y="578" width="220" height="52" rx="8"/>
+  <text class="title" x="190" y="600" font-size="13.5" text-anchor="middle">N4L lab · VM-A</text>
+  <text class="small" x="190" y="619" text-anchor="middle">sends the test traffic</text>
+  <!-- internet top -->
+  <rect class="cloud" x="350" y="584" width="140" height="40" rx="20"/>
+  <text class="desc" x="420" y="609" text-anchor="middle">Internet</text>
+  <!-- firewall -->
+  <rect class="node" x="600" y="578" width="220" height="152" rx="8" fill="#eef5ee"/>
+  <text class="title" x="710" y="630" font-size="13.5" text-anchor="middle">School firewall</text>
+  <text class="small" x="710" y="650" text-anchor="middle">Palo Alto · INTERNET port</text>
+  <text class="small" x="710" y="672" text-anchor="middle">sends the traffic</text>
+  <text class="small" x="710" y="689" text-anchor="middle">straight back out</text>
+  <!-- internet bottom -->
+  <rect class="cloud" x="350" y="684" width="140" height="40" rx="20"/>
+  <text class="desc" x="420" y="709" text-anchor="middle">Internet</text>
+  <!-- lab receives -->
+  <rect class="node" x="80" y="678" width="220" height="52" rx="8"/>
+  <text class="title" x="190" y="700" font-size="13.5" text-anchor="middle">N4L lab · VM-B</text>
+  <text class="small" x="190" y="719" text-anchor="middle">receives what made it back</text>
+
+  <!-- arrows: in -->
+  <line class="flow" x1="300" y1="604" x2="348" y2="604" marker-end="url(#arrow)"/>
+  <line x1="490" y1="604" x2="598" y2="604" stroke="#3f9a3a" stroke-width="2.4" marker-end="url(#arrowGreen)"/>
+  <text x="544" y="595" fill="#3f9a3a" font-size="12" font-weight="700" text-anchor="middle">DOWNLOAD</text>
+  <!-- arrows: out -->
+  <line x1="600" y1="704" x2="492" y2="704" stroke="#c98a00" stroke-width="2.4" marker-end="url(#arrowAmber)"/>
+  <text x="544" y="724" fill="#c98a00" font-size="12" font-weight="700" text-anchor="middle">UPLOAD</text>
+  <line class="flow" x1="350" y1="704" x2="302" y2="704" marker-end="url(#arrow)"/>
+
+  <!-- what the app reads -->
+  <line class="link" x1="710" y1="730" x2="710" y2="760"/>
+  <line class="link" x1="190" y1="730" x2="190" y2="760"/>
+  <rect x="80" y="760" width="740" height="66" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text class="small" x="100" y="785"><tspan fill="#c98a00" font-weight="700">Upload</tspan> = how much made it back to VM-B (reported every second)</text>
+  <text class="small" x="100" y="807"><tspan fill="#3f9a3a" font-weight="700">Download</tspan> = what the app reads from the firewall's INTERNET port counters (every 2 s)</text>
+  <line class="flow" x1="450" y1="844" x2="450" y2="866" marker-end="url(#arrow)"/>
+
+  <!-- Step 6 -->
+  <rect class="box" x="50" y="868" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="900" r="16"/><text class="numtext" x="84" y="905" text-anchor="middle">6</text>
+  <text class="title" x="114" y="894">Live results on screen</text>
+  <text class="desc" x="114" y="915">Chart: download above the line, upload below  ·  speed cards update as the test runs</text>
+  <line class="flow" x1="450" y1="932" x2="450" y2="954" marker-end="url(#arrow)"/>
+
+  <!-- Step 7 -->
+  <rect class="box" x="50" y="956" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="988" r="16"/><text class="numtext" x="84" y="993" text-anchor="middle">7</text>
+  <text class="title" x="114" y="982">Test ends</text>
+  <text class="desc" x="114" y="1003">Final firewall reading  ·  average download + upload  ·  where traffic was lost (UDP tests)</text>
+  <line class="flow" x1="450" y1="1020" x2="450" y2="1042" marker-end="url(#arrow)"/>
+
+  <!-- Step 8 -->
+  <rect class="box" x="50" y="1044" width="800" height="64" rx="10"/>
+  <circle class="num" cx="84" cy="1076" r="16"/><text class="numtext" x="84" y="1081" text-anchor="middle">8</text>
+  <text class="title" x="114" y="1070">Save the report</text>
+  <text class="desc" x="114" y="1091">Report PDF for the school  ·  technical PDF for N4L / the ISP  ·  school name remembered for next time</text>
+  <line class="flow" x1="450" y1="1108" x2="450" y2="1130" marker-end="url(#arrow)"/>
+
+  <!-- After -->
+  <rect class="manual" x="50" y="1132" width="800" height="56" rx="10"/>
+  <text class="title" x="70" y="1156" font-size="14">After the test (manual)</text>
+  <text class="desc" x="70" y="1176">Turn the school's test rules off again</text>
+</svg>
