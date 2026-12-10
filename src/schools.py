@@ -32,6 +32,7 @@ CANDIDATES = ("schools.csv", "schools.tsv", "schools.txt", "schools.xlsx")
 
 
 def _settings_dir() -> Path:
+    # Still "iPerf Tool" (the name before "N4L iPerf Tool"), so saved names and plan speeds carry over.
     if sys.platform == "win32":
         return Path(os.environ.get("APPDATA", Path.home())) / "iPerf Tool"
     if sys.platform == "darwin":

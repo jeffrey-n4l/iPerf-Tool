@@ -189,8 +189,8 @@ def default_filename(result: TestResult, technical: bool = False) -> str:
     name = result.config.school_name or result.config.target
     safe = re.sub(r"[^A-Za-z0-9._ -]+", "", name).strip() or "School"
     if technical:
-        return f"iperf_{safe.replace(' ', '_')}_{result.started:%Y-%m-%d_%H%M}_technical.pdf"
-    return f"iPerf Test Results - {safe} - {result.started:%d %b %Y}.pdf"
+        return f"N4L_iperf_{safe.replace(' ', '_')}_{result.started:%Y-%m-%d_%H%M}_technical.pdf"
+    return f"N4L iPerf Test Results - {safe} - {result.started:%d %b %Y}.pdf"
 
 
 # ---------------------------------------------------------------- client report
@@ -241,11 +241,11 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
     width = A4[0] - 3.6 * cm
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.8 * cm,
-                            title=f"{fw_name or school} – iPerf Test Results")
+                            title=f"{fw_name or school} – N4L iPerf Test Results")
 
-    # Header: small "iPerf Test Results" label, the report name as the title, then firewall name and date.
+    # Header: small "N4L iPerf Test Results" label, the report name as the title, then firewall name and date.
     named = school not in ("School", fw_name)
-    heading = school if named else (fw_name or "iPerf Test Results")
+    heading = school if named else (fw_name or "N4L iPerf Test Results")
     title.fontSize = min(22.0, (width - 40) / stringWidth(heading, "Helvetica-Bold", 1))
     title.leading = title.fontSize + 4
     eyebrow = ParagraphStyle("eyebrow", parent=sub, fontName="Helvetica-Bold", fontSize=9, leading=12,
@@ -253,7 +253,7 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
     when = (f"{result.started:%A} {result.started.day} {result.started:%B %Y}, "
             f"{result.started.hour % 12 or 12}:{result.started:%M %p}")
     subtitle = f"{fw_name} &nbsp;·&nbsp; {when}" if (named and fw_name) else when
-    header = Table([[Paragraph("IPERF TEST RESULTS", eyebrow)], [Paragraph(heading, title)],
+    header = Table([[Paragraph("N4L IPERF TEST RESULTS", eyebrow)], [Paragraph(heading, title)],
                     [Paragraph(subtitle, sub)]], colWidths=[width])
     header.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), NAVY),
@@ -322,7 +322,7 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
         canvas.line(1.8 * cm, 1.3 * cm, A4[0] - 1.8 * cm, 1.3 * cm)
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(MUTED)
-        canvas.drawString(1.8 * cm, 0.9 * cm, f"{fw_name or school} · iPerf test results")
+        canvas.drawString(1.8 * cm, 0.9 * cm, f"{fw_name or school} · N4L iPerf Tool")
         canvas.drawRightString(A4[0] - 1.8 * cm, 0.9 * cm, f"{result.started:%d %B %Y}")
         canvas.restoreState()
 
@@ -337,7 +337,7 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
     mono = ParagraphStyle("mono", parent=styles["Code"], fontSize=7, leading=8.5)
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.5 * cm,
-                            title=f"Bandwidth test – {cfg.school_name or cfg.target}")
+                            title=f"N4L iPerf technical report – {cfg.school_name or cfg.target}")
     grid = TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
         ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f3f4f6")),
@@ -345,7 +345,7 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ])
     story = [
-        Paragraph("School Bandwidth Test Report", styles["Title"]),
+        Paragraph("N4L iPerf Tool – Technical Report", styles["Title"]),
         Paragraph(f"<b>{cfg.school_name or 'School'}</b> &nbsp;·&nbsp; {cfg.target} &nbsp;·&nbsp; "
                   f"{result.started:%d %b %Y, %H:%M}", styles["Normal"]),
         Spacer(1, 0.4 * cm),

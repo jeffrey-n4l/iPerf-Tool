@@ -1,4 +1,4 @@
-"""School Bandwidth Tester – GUI front end for running iperf3 through the SSH jump server.
+"""N4L iPerf Tool – GUI front end for running iperf3 through the SSH jump server.
 
 Run:  python3 iperf_gui.py
 """
@@ -29,7 +29,7 @@ from report import build_pdf, build_technical_pdf, client_speeds, default_filena
 from verdict import (SIMPLE_DURATION, SIMPLE_OVERSHOOT, SIMPLE_STREAMS, apply_simple_settings,  # noqa: E402
                      make_verdict, simple_rate_per_stream)
 
-APP_TITLE = "School Bandwidth Tester"
+APP_TITLE = "N4L iPerf Tool"
 RUN_TEXT = "▶  Run test"
 STOP_TEXT = "■  Stop test"
 BACKSTOP_SECONDS = 120   # on top of the test duration: connect, handshake, final firewall reading

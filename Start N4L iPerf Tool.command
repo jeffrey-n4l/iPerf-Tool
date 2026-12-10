@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click to start the iPerf Tool on a Mac.
+# Double-click to start the N4L iPerf Tool on a Mac.
 # The first run sets everything up (about a minute); later runs start straight away.
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)/src"
@@ -26,7 +26,7 @@ fi
 
 cd "$APP_DIR"
 nohup "$VENV/bin/python" iperf_gui.py >/dev/null 2>"$VENV/last_error.log" &
-echo "iPerf Tool started. You can close this Terminal window."
+echo "N4L iPerf Tool started. You can close this Terminal window."
 # Close this Terminal window automatically.
-osascript -e 'tell application "Terminal" to close (every window whose name contains "Start iPerf Tool")' >/dev/null 2>&1 &
+osascript -e 'tell application "Terminal" to close (every window whose name contains "Start N4L iPerf Tool")' >/dev/null 2>&1 &
 exit 0

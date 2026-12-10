@@ -1,6 +1,6 @@
-# How the iPerf Tool works
+# How the N4L iPerf Tool works
 
-![How the iPerf Tool works](how-it-works.svg)
+![How the N4L iPerf Tool works](how-it-works.svg)
 
 ## Before you start (manual)
 
