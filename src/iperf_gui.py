@@ -8,6 +8,8 @@ from __future__ import annotations
 import queue
 import threading
 import time
+import traceback
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -24,6 +26,10 @@ from schools import load_lab_settings, load_report_names, load_schools, save_rep
 from report import build_pdf, build_technical_pdf, default_filename, draw_wan_chart  # noqa: E402
 
 APP_TITLE = "School Bandwidth Tester"
+RUN_TEXT = "▶  Run test"
+STOP_TEXT = "■  Stop test"
+BACKSTOP_SECONDS = 120   # on top of the test duration: connect, handshake, final firewall reading
+STOP_GRACE_SECONDS = 5   # after Stop, how long to wait for the test to wind down on its own
 MAX_LISTED = 200       # school dropdown entries shown at once
 HIGH_RATE_MBPS = 2000   # Low-level design: 2 Gbps+ can cause performance issues
 
@@ -42,6 +48,12 @@ class App(ctk.CTk):
         self.poller: FirewallPoller | None = None
         self.pending: TestResult | None = None      # iperf finished, waiting for the last firewall read
         self.t0: float | None = None                # time.monotonic() of iperf start (chart time 0)
+        self.run_id = 0                             # events from an older run are ignored
+        self.cancel: threading.Event | None = None  # set to stop the running test
+        self.worker: threading.Thread | None = None
+        self.cfg: TestConfig | None = None          # settings of the running test
+        self.deadline: float | None = None          # backstop: give up if no result by then
+        self.stop_deadline: float | None = None     # after Stop: finish anyway if the worker is slow
         try:
             self.schools = load_schools()
             self.school_error = None
@@ -147,8 +159,9 @@ class App(ctk.CTk):
         btns = ctk.CTkFrame(self, fg_color="transparent")
         btns.grid(row=1, column=0, sticky="ew", padx=(12, 6), pady=(0, 12))
         btns.grid_columnconfigure((0, 1), weight=1)
-        self.run_btn = ctk.CTkButton(btns, text="▶  Run test", height=40, command=self._start)
+        self.run_btn = ctk.CTkButton(btns, text=RUN_TEXT, height=40, command=self._run_or_stop)
         self.run_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.run_btn_colors = (self.run_btn.cget("fg_color"), self.run_btn.cget("hover_color"))
         self.pdf_btn = ctk.CTkButton(btns, text="Save report to PDF", height=40, state="disabled",
                                      fg_color="#059669", hover_color="#047857", command=self._save_pdf)
         self.pdf_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
@@ -225,9 +238,12 @@ class App(ctk.CTk):
                 ifaces = fw.interfaces()
                 if not ifaces:
                     raise PanApiError("The firewall returned no interfaces.")
-                self.events.put(("fw_connected", (fw, ifaces)))
+                self.events.put(("fw_connected", (fw, ifaces), None))
             except PanApiError as e:
-                self.events.put(("fw_connect_error", str(e)))
+                self.events.put(("fw_connect_error", str(e), None))
+            except Exception as e:      # never leave the button on "Connecting…"
+                traceback.print_exc()
+                self.events.put(("fw_connect_error", f"Couldn't connect ({type(e).__name__}: {e}).", None))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -391,15 +407,22 @@ class App(ctk.CTk):
         except ValueError:
             messagebox.showerror(APP_TITLE, "Firewall sample interval must be a number of seconds.")
             return
+        self.run_id += 1
+        rid = self.run_id
         poller = FirewallPoller(self.fw, self.fw_wan, interval,
-                                on_sample=lambda s: self.events.put(("fw_sample", s)),
+                                on_sample=lambda s: self.events.put(("fw_sample", s, rid)),
                                 max_seconds=cfg.duration + 180)
+        cancel = threading.Event()
+        self.cancel = cancel
+        self.cfg = cfg
+        self.deadline = time.monotonic() + cfg.duration + BACKSTOP_SECONDS
+        self.stop_deadline = None
         self.running = True
         self.result = None
         self.pending = None
         self.poller = poller
         self.t0 = time.monotonic()   # provisional; replaced by the real iperf start time
-        self.run_btn.configure(state="disabled", text="Running…")
+        self.run_btn.configure(text=STOP_TEXT, fg_color="#dc2626", hover_color="#b91c1c")
         self.pdf_btn.configure(state="disabled")
         self.tech_btn.configure(state="disabled")
         self.log.delete("1.0", "end")
@@ -407,22 +430,88 @@ class App(ctk.CTk):
             val.configure(text="—")
             sub.configure(text=" ")
         self._reset_chart()
-        self.status.configure(text=f"Testing {cfg.school_name or cfg.target} for {cfg.duration} s …")
+        self.status.configure(text=f"Testing {cfg.school_name or cfg.target} for {cfg.duration} s …",
+                              text_color=("gray10", "gray90"))
 
         def worker():
-            res = run_test(cfg, on_line=lambda l: self.events.put(("line", l)),
-                           on_event=lambda ev: self.events.put(("event", ev)),
-                           on_start=lambda m: self.events.put(("iperf_start", m)))
-            self.events.put(("done", res))
+            try:
+                res = run_test(cfg, on_line=lambda l: self.events.put(("line", l, rid)),
+                               on_event=lambda ev: self.events.put(("event", ev, rid)),
+                               on_start=lambda m: self.events.put(("iperf_start", m, rid)),
+                               cancel=cancel)
+            except BaseException as e:   # run_test shouldn't raise, but the window must always hear back
+                traceback.print_exc()
+                res = self._failed_result(cfg, f"Unexpected error ({type(e).__name__}: {e}).")
+            self.events.put(("done", res, rid))
 
         if poller:
             poller.start()   # first reading now = baseline before any test traffic
-        threading.Thread(target=worker, daemon=True).start()
+        self.worker = threading.Thread(target=worker, daemon=True)
+        self.worker.start()
+
+    def _run_or_stop(self):
+        if self.running:
+            self._stop()
+        else:
+            self._start()
+
+    def _stop(self):
+        """Stop button: ask the test to stop; finish anyway if it doesn't within a few seconds."""
+        if not self.running or self.pending is not None or self.stop_deadline is not None:
+            return
+        if self.cancel:
+            self.cancel.set()
+        if self.poller:
+            self.poller.stop()
+        self.stop_deadline = time.monotonic() + STOP_GRACE_SECONDS
+        self.run_btn.configure(text="Stopping…")
+        self.status.configure(text="Stopping the test…", text_color=("gray10", "gray90"))
+
+    def _failed_result(self, cfg: TestConfig, error: str | None, stopped: bool = False) -> TestResult:
+        """A result for a test that ended without the worker reporting back."""
+        res = TestResult(config=cfg, command=cfg.build_command(), started=datetime.now(),
+                         error=error, stopped=stopped)
+        res.intervals = list(self.plotted)
+        res.iperf_start_mono = self.t0
+        return res
+
+    def _abort(self, res: TestResult):
+        """End the running test with this result: take the last firewall reading, then finish."""
+        if self.cancel:
+            self.cancel.set()
+        self.pending = res
+        if self.poller:
+            self.poller.stop()
+
+    def _check_running(self):
+        """Backstops so the window never stays on a test that has stopped reporting."""
+        if not self.running or self.pending is not None:
+            return
+        now = time.monotonic()
+        if self.stop_deadline is not None and now > self.stop_deadline:
+            self._abort(self._failed_result(self.cfg, None, stopped=True))
+        elif self.deadline is not None and now > self.deadline:
+            self._abort(self._failed_result(
+                self.cfg, f"No result from the lab server after {self.cfg.duration + BACKSTOP_SECONDS} s, "
+                          "so the test was stopped. Check the VPN and the school's reflection rules."))
+        elif self.worker is not None and not self.worker.is_alive() and self.events.empty():
+            self._abort(self._failed_result(self.cfg, "The test ended without reporting a result. "
+                                                      "Try running it again."))
 
     def _poll_events(self):
         try:
+            self._handle_events()
+        except Exception:
+            traceback.print_exc()   # goes to last_error.log; keep the window responsive
+        finally:
+            self.after(100, self._poll_events)
+
+    def _handle_events(self):
+        try:
             while True:
-                kind, payload = self.events.get_nowait()
+                kind, payload, rid = self.events.get_nowait()
+                if rid is not None and rid != self.run_id:
+                    continue        # left over from a test that was already stopped
                 if kind == "line":
                     self.log.insert("end", payload + "\n")
                     self.log.see("end")
@@ -449,22 +538,27 @@ class App(ctk.CTk):
                     self.fw_connect_btn.configure(state="normal", text="Connect")
                     self.fw_status.configure(text=payload, text_color="#dc2626")
                 elif kind == "done":
+                    if not self.running or self.pending is not None:
+                        continue    # the test was already ended by Stop or a backstop
                     # iperf finished: take one last firewall reading, then finish.
                     self.pending = payload
                     if self.poller:
                         self.poller.stop()
-                        self.status.configure(text="iperf finished – taking the final firewall reading…")
+                        if not payload.stopped:
+                            self.status.configure(text="iperf finished – taking the final firewall reading…")
         except queue.Empty:
             pass
+        self._check_running()
         if self.pending is not None and (self.poller is None or not self.poller.is_alive()):
             res, self.pending = self.pending, None
             self._finish(res)
-        self.after(100, self._poll_events)
 
     def _finish(self, res: TestResult):
         self.running = False
         self.result = res
-        self.run_btn.configure(state="normal", text="▶  Run test")
+        self.cancel = self.worker = self.deadline = self.stop_deadline = None
+        self.run_btn.configure(text=RUN_TEXT, fg_color=self.run_btn_colors[0],
+                               hover_color=self.run_btn_colors[1])
         if self.poller:
             res.firewall = self.poller.capture
         if res.iperf_start_mono is None:
@@ -497,6 +591,9 @@ class App(ctk.CTk):
             self.cards["jitter"][0].configure(text=" / ".join(jitters or retrans))
             self.cards["jitter"][1].configure(text="UDP jitter" if jitters else "TCP retransmits")
 
+        if res.stopped:
+            self.status.configure(text="Test stopped. Nothing was saved.", text_color=("gray10", "gray90"))
+            return
         fw_note = self._finish_firewall(res)
         if res.error:
             self.status.configure(text=f"⚠ {res.error}", text_color="#dc2626")

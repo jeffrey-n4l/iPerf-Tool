@@ -9,7 +9,9 @@ from __future__ import annotations
 import re
 import shlex
 import socket
+import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable
@@ -143,6 +145,7 @@ class TestResult:
     summaries: list[Summary] = field(default_factory=list)
     raw: list[str] = field(default_factory=list)
     error: str | None = None
+    stopped: bool = False                    # the user pressed Stop
     iperf_start_mono: float | None = None   # time.monotonic() when test traffic started (chart time 0)
     firewall: object | None = None          # firewall_monitor.FwCapture, if the firewall was polled
 
@@ -260,37 +263,118 @@ FRIENDLY_ERRORS = [
 ]
 
 
+STALL_SECONDS = 20        # no output at all from iperf3 for this long = give up
+END_GRACE_SECONDS = 45    # how long past the test duration the run may take in total (handshake, summary)
+
+NO_REPLY_ERROR = ("The school didn't answer on port {port}, so the test never started. Check that the "
+                  "reflection rules are turned on on the school's Palo Alto, and that iperf3 is running "
+                  "on the lab server.")
+STALLED_ERROR = "The lab server stopped sending results for {secs} s during the test, so it was stopped."
+OVERRUN_ERROR = "The test ran {secs} s past its {duration} s duration without finishing, so it was stopped."
+
+
+class _Abort(Exception):
+    """Raised inside run_test to end the run with result.error already set."""
+
+
 def run_test(config: TestConfig, on_line: Callable[[str], None],
              on_event: Callable[[Interval | Summary], None],
-             on_start: Callable[[float], None] | None = None) -> TestResult:
-    """Blocking. Call from a worker thread. Callbacks are invoked from that thread."""
-    config.validate()
+             on_start: Callable[[float], None] | None = None,
+             cancel: threading.Event | None = None) -> TestResult:
+    """Blocking. Call from a worker thread. Callbacks are invoked from that thread.
+
+    Always returns a TestResult and never hangs: Stop (`cancel`), a stall with no output, or running
+    far past the test duration all end the run with result.error (or result.stopped) set.
+    """
+    cancel = cancel or threading.Event()
     command = config.build_command()
     result = TestResult(config=config, command=command, started=datetime.now())
+    try:
+        config.validate()
+    except ValueError as e:
+        result.error = str(e)
+        _emit(result, on_line, f"ERROR: {result.error}")
+        return result
+    try:
+        _run(config, command, result, on_line, on_event, on_start, cancel)
+    except Exception as e:                  # never let the worker thread die without a result
+        traceback.print_exc()
+        result.error = f"Unexpected error ({type(e).__name__}: {e}). See the raw output."
+    if result.stopped:
+        result.error = None
+        _emit(result, on_line, "Test stopped.")
+    elif result.error:
+        _emit(result, on_line, f"ERROR: {result.error}")
+    return result
+
+
+def _emit(result: TestResult, on_line: Callable[[str], None], line: str) -> None:
+    result.raw.append(line)
+    on_line(line)
+
+
+def _run(config: TestConfig, command: str, result: TestResult,
+         on_line: Callable[[str], None], on_event: Callable[[Interval | Summary], None],
+         on_start: Callable[[float], None] | None, cancel: threading.Event) -> None:
     parser = IperfParser(config)
-
-    def emit(line: str) -> None:
-        result.raw.append(line)
-        on_line(line)
-
+    emit = lambda line: _emit(result, on_line, line)  # noqa: E731
     client = paramiko.SSHClient()
     client.load_system_host_keys()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    # Watcher: some paramiko steps (pty and exec setup) wait with no time limit. Closing the client
+    # from here wakes them up, so Stop and the overall time limit always work.
+    finished = threading.Event()
+    deadline = [None]   # set once the command is sent
+
+    def watcher():
+        while not finished.wait(0.5):
+            if cancel.is_set() or (deadline[0] and time.monotonic() > deadline[0]):
+                client.close()
+                return
+    threading.Thread(target=watcher, daemon=True).start()
+
+    def check_cancel_and_deadline():
+        if cancel.is_set():
+            result.stopped = True
+            raise _Abort
+        if deadline[0] and time.monotonic() > deadline[0]:
+            result.error = OVERRUN_ERROR.format(secs=END_GRACE_SECONDS, duration=config.duration)
+            raise _Abort
+
     try:
         emit(f"Connecting to {config.ssh_user}@{config.ssh_host}:{config.ssh_port} ...")
-        client.connect(config.ssh_host, port=config.ssh_port, username=config.ssh_user,
-                       password=config.ssh_password, timeout=15, banner_timeout=15,
-                       auth_timeout=15, look_for_keys=False, allow_agent=False)
+        try:
+            client.connect(config.ssh_host, port=config.ssh_port, username=config.ssh_user,
+                           password=config.ssh_password, timeout=15, banner_timeout=15,
+                           auth_timeout=15, look_for_keys=False, allow_agent=False)
+        except paramiko.AuthenticationException:
+            result.error = "SSH login failed: wrong username or password."
+            raise _Abort
+        except (paramiko.ssh_exception.NoValidConnectionsError, socket.timeout, OSError) as e:
+            check_cancel_and_deadline()
+            result.error = (f"Could not reach the lab server ({e}). It's only reachable from the N4L "
+                            "VPN. Check the VPN is connected.")
+            raise _Abort
+        check_cancel_and_deadline()
         emit(f"$ {command}")
-        result.iperf_start_mono = time.monotonic()
+        sent = time.monotonic()
+        deadline[0] = sent + config.duration + END_GRACE_SECONDS
+        result.iperf_start_mono = sent
         if on_start:
-            on_start(result.iperf_start_mono)
-        # A pty makes iperf3 flush each line immediately so the chart updates live.
-        _, stdout, _ = client.exec_command(command, get_pty=True,
-                                           timeout=config.duration + 60)
+            on_start(sent)
+        # A pty makes iperf3 flush each line immediately so the chart updates live, and closing the
+        # channel hangs up iperf3 on the lab server when a test is stopped.
+        _, stdout, _ = client.exec_command(command, get_pty=True)
+        chan = stdout.channel
+        chan.settimeout(1.0)
+        last_data = time.monotonic()
+        buf = b""
         aligned = False
-        for line in iter(stdout.readline, ""):
-            emit(line.rstrip("\r\n"))
+
+        def handle(line: str) -> None:
+            nonlocal aligned
+            emit(line)
             ev = parser.feed(line)
             if isinstance(ev, Interval):
                 # The command starts a second or two before traffic flows (SSH exec, iperf handshake).
@@ -307,20 +391,51 @@ def run_test(config: TestConfig, on_line: Callable[[str], None],
             elif isinstance(ev, Summary):
                 result.summaries.append(ev)
                 on_event(ev)
-        exit_code = stdout.channel.recv_exit_status()
+
+        while True:
+            check_cancel_and_deadline()
+            try:
+                data = chan.recv(4096)
+            except socket.timeout:
+                check_cancel_and_deadline()     # Stop wins over a stall that ends at the same moment
+                if time.monotonic() - last_data > STALL_SECONDS:
+                    # Nothing for a while. Before the first per-second report this means iperf3 is
+                    # still waiting for the school to answer (reflection rules off, VM-A down).
+                    result.error = (STALLED_ERROR.format(secs=STALL_SECONDS) if result.intervals
+                                    else NO_REPLY_ERROR.format(port=config.port))
+                    raise _Abort
+                continue
+            if not data:
+                break
+            last_data = time.monotonic()
+            buf += data
+            *lines, buf = buf.split(b"\n")
+            for raw in lines:
+                handle(raw.decode("utf-8", "replace").rstrip("\r"))
+        if buf.strip():
+            handle(buf.decode("utf-8", "replace").rstrip("\r"))
+
+        # iperf3 has closed its output; its exit status follows right after.
+        end = time.monotonic() + 10
+        while not chan.exit_status_ready() and time.monotonic() < end:
+            check_cancel_and_deadline()
+            time.sleep(0.1)
+        exit_code = chan.recv_exit_status() if chan.exit_status_ready() else None
         if exit_code != 0:
             text = "\n".join(result.raw).lower()
             hint = next((msg for key, msg in FRIENDLY_ERRORS if key in text), None)
-            result.error = hint or f"iperf3 exited with code {exit_code}. See the raw output."
-    except paramiko.AuthenticationException:
-        result.error = "SSH login failed: wrong username or password."
-    except (paramiko.ssh_exception.NoValidConnectionsError, socket.timeout, TimeoutError, OSError) as e:
-        result.error = (f"Could not reach the SSH server ({e}). SSH is only allowed from the N4L "
-                        "VPN. Check the VPN is connected.")
-    except paramiko.SSHException as e:
-        result.error = f"SSH error: {e}"
+            result.error = hint or (f"iperf3 exited with code {exit_code}. See the raw output."
+                                    if exit_code is not None else
+                                    "iperf3 didn't report how it finished. See the raw output.")
+    except _Abort:
+        pass
+    except (paramiko.SSHException, OSError, EOFError) as e:
+        # Includes the errors raised when the watcher closes the connection.
+        try:
+            check_cancel_and_deadline()
+            result.error = f"Lost the connection to the lab server ({e or type(e).__name__})."
+        except _Abort:
+            pass
     finally:
+        finished.set()
         client.close()
-    if result.error:
-        emit(f"ERROR: {result.error}")
-    return result
