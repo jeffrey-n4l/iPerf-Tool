@@ -18,13 +18,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from iperf_runner import TestResult
+from version import __version__
 from report import build_pdf, build_technical_pdf, client_speeds
 
 REPORTS_FOLDER = "N4L iPerf Tool Reports"
 HISTORY_FILE = "history.csv"
 COLUMNS = ["Date", "Time", "School", "Firewall", "School WAN IP", "Plan download (Mbps)", "Plan upload (Mbps)",
            "Download (Mbps)", "Upload (Mbps)", "Download % of plan", "Upload % of plan", "Verdict", "Mode",
-           "Run by", "Error", "Report", "Technical report"]
+           "Run by", "Tool version", "Error", "Report", "Technical report"]
 
 
 @dataclass
@@ -126,6 +127,7 @@ def _append_history(path: Path, result: TestResult, mode: str, report: Path | No
         "Verdict": verdict.headline if verdict else "",
         "Mode": mode,
         "Run by": _who(),
+        "Tool version": __version__,
         "Error": result.error or "",
         "Report": report.name if report else "",
         "Technical report": technical.name if technical else "",

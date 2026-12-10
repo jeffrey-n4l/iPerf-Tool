@@ -9,6 +9,7 @@ import queue
 import threading
 import time
 import traceback
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
@@ -26,6 +27,7 @@ from iperf_runner import Interval, Summary, TestConfig, TestResult, run_test  # 
 from preflight import CHECKS, run_checks  # noqa: E402
 from schools import (load_lab_settings, load_plan, load_report_names, load_schools,  # noqa: E402
                      load_setting, save_plan, save_report_name, save_setting)
+from version import __version__, latest_release  # noqa: E402
 from history import Saved, has_data, open_path, reports_root, save_test  # noqa: E402
 from report import client_speeds, draw_wan_chart  # noqa: E402
 from verdict import (MEETS, SIMPLE_DURATION, SIMPLE_OVERSHOOT, SIMPLE_STREAMS, apply_simple_settings,  # noqa: E402
@@ -95,6 +97,8 @@ class App(ctk.CTk):
         self._update_simple_summary()
         self._apply_mode()
         self.after(100, self._poll_events)
+        threading.Thread(target=lambda: self.events.put(("update", latest_release(), None)),
+                         daemon=True).start()
 
     # ------------------------------------------------------------ form
 
@@ -120,8 +124,16 @@ class App(ctk.CTk):
         if logo:
             ctk.CTkLabel(bar, image=logo, text="").grid(row=0, column=0, sticky="w")
         # Clear space beside the logo at least its own height (N4L logo rule).
-        ctk.CTkLabel(bar, text="iPerf Tool", font=ctk.CTkFont(size=20, weight="bold")).grid(
-            row=0, column=1, sticky="w", padx=(logo_h if logo else 0, 0))
+        title = ctk.CTkFrame(bar, fg_color="transparent")
+        title.grid(row=0, column=1, sticky="w", padx=(logo_h if logo else 0, 0))
+        ctk.CTkLabel(title, text="iPerf Tool", font=ctk.CTkFont(size=20, weight="bold")).grid(row=0, column=0)
+        ctk.CTkLabel(title, text=f"v{__version__}", text_color="gray", font=ctk.CTkFont(size=14)).grid(
+            row=0, column=1, padx=(8, 0), pady=(4, 0))
+        # Filled in if GitHub has a newer release (checked once, in the background, at start-up).
+        self.update_link = ctk.CTkLabel(title, text="", text_color=(brand.PLUM_WEB, brand.PLUM_50), cursor="hand2",
+                                        font=ctk.CTkFont(size=13, underline=True))
+        self.update_link.grid(row=0, column=2, padx=(18, 0), pady=(3, 0))
+        self.update_link.grid_remove()
         ctk.CTkSegmentedButton(bar, values=["Simple", "Advanced"], variable=self.mode, width=200,
                                command=lambda _v: self._on_mode()).grid(row=0, column=2, sticky="e")
 
@@ -781,6 +793,8 @@ class App(ctk.CTk):
                 elif kind == "iperf_start":
                     self.t0 = payload
                     self._redraw_chart()
+                elif kind == "update":
+                    self._show_update(payload)
                 elif kind == "fw_connected":
                     self._fw_connected(*payload)
                 elif kind == "fw_connect_error":
@@ -936,6 +950,14 @@ class App(ctk.CTk):
         if not ws:
             return "Test complete, but no firewall samples fell inside the test window.", ATTENTION
         return None
+
+    def _show_update(self, found):
+        if not found:
+            return
+        version, url = found
+        self.update_link.configure(text=f"Version {version} is available – download")
+        self.update_link.bind("<Button-1>", lambda _e: webbrowser.open(url))
+        self.update_link.grid()
 
     def _open_report(self, technical: bool = False):
         path = self.saved and (self.saved.technical if technical else self.saved.report)

@@ -17,6 +17,7 @@ from reportlab.platypus import (Image, Paragraph, Preformatted, SimpleDocTemplat
                                 Spacer, Table, TableStyle, PageBreak)
 
 import brand  # noqa: E402
+from version import __version__  # noqa: E402
 from firewall_monitor import FwCapture, loss_breakdown, window_packets, window_stats  # noqa: E402
 from iperf_runner import TestResult  # noqa: E402
 
@@ -335,7 +336,7 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
         canvas.line(1.8 * cm, 1.3 * cm, A4[0] - 1.8 * cm, 1.3 * cm)
         canvas.setFont(reg, 8)
         canvas.setFillColor(MUTED)
-        canvas.drawString(1.8 * cm, 0.9 * cm, f"{fw_name or school} · N4L iPerf Tool")
+        canvas.drawString(1.8 * cm, 0.9 * cm, f"{fw_name or school} · N4L iPerf Tool {__version__}")
         canvas.drawRightString(A4[0] - 1.8 * cm, 0.9 * cm, f"{result.started:%d %B %Y}")
         canvas.restoreState()
 
@@ -447,6 +448,7 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
         ["iperf port", str(cfg.port)],
         ["Target (school WAN IP)", cfg.target],
         ["Test client", f"VM-B via {cfg.ssh_host}:{cfg.ssh_port}"],
+        ["Tool version", f"N4L iPerf Tool {__version__}"],
     ]
     story += [Spacer(1, 0.3 * cm), Paragraph("Test parameters", styles["Heading2"])]
     pt = Table(params, colWidths=[5 * cm, 12 * cm], hAlign="LEFT")

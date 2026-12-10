@@ -79,6 +79,7 @@ The code is in `src/`:
 | `verdict.py` | Simple-mode test settings and the verdict against the plan |
 | `history.py` | Saves every test: both PDFs and a row in the school's `history.csv` |
 | `brand.py` | N4L colours, fonts and logo for the app and the PDFs (logo files in `assets/`) |
+| `version.py` | The version number, and the check for a newer release |
 
 Run it without the launcher:
 
@@ -92,4 +93,17 @@ python3 -m venv ~/.venvs/iperf-tool
 
 ```bash
 ~/.venvs/iperf-tool/bin/python src/iperf_gui.py
+```
+
+## Versions and updates
+
+The version is shown next to the app's name, in the PDF footer and in `history.csv`. When the app starts, it asks GitHub (once, in the background) whether there's a newer release. If there is, a **Version x.y.z is available – download** link appears at the top. The app never updates itself: download the new version and replace the folder, keeping `src/data/`.
+
+To release a new version:
+
+1. Change `__version__` in `src/version.py` (e.g. `1.1.0`) and commit.
+2. Push, then create a GitHub Release with the tag `v1.1.0` and a short note of what changed:
+
+```bash
+gh release create v1.1.0 --title "1.1.0" --notes "What changed"
 ```
