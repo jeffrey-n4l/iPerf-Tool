@@ -152,6 +152,57 @@ def save_report_name(hostname: str, name: str) -> None:
         pass   # remembering names is a convenience; never block saving the report
 
 
+# ---------------------------------------------------------------- plan speeds and app settings
+# Also kept in the user's settings folder: school_plans.json ({hostname: {"down": Mbps, "up": Mbps}})
+# and settings.json (e.g. whether the app opens in Simple or Advanced mode).
+
+PLANS_FILE = NAMES_FILE.parent / "school_plans.json"
+SETTINGS_FILE = NAMES_FILE.parent / "settings.json"
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path: Path, data: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
+    except OSError:
+        pass   # remembering things is a convenience; never block a test
+
+
+def load_plan(hostname: str) -> tuple[float, float] | None:
+    """The school's plan speed (download, upload) in Mbps, if one was saved."""
+    plan = _read_json(PLANS_FILE).get(hostname)
+    try:
+        return float(plan["down"]), float(plan["up"])
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def save_plan(hostname: str, down: float, up: float) -> None:
+    plans = _read_json(PLANS_FILE)
+    if plans.get(hostname) == {"down": down, "up": up}:
+        return
+    plans[hostname] = {"down": down, "up": up}
+    _write_json(PLANS_FILE, plans)
+
+
+def load_setting(key: str, default=None):
+    return _read_json(SETTINGS_FILE).get(key, default)
+
+
+def save_setting(key: str, value) -> None:
+    settings = _read_json(SETTINGS_FILE)
+    settings[key] = value
+    _write_json(SETTINGS_FILE, settings)
+
+
 # ---------------------------------------------------------------- lab connection settings
 
 LAB_FILE = DATA_DIR / "lab.json"

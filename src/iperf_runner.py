@@ -57,6 +57,9 @@ class TestConfig:
     direction: str = "reverse"      # reverse / forward / both
     port: int = 5201                # -p  school WAN port; the school's Palo Alto reflects it back to the lab
     interval: int = 1               # -i
+    # The school's plan (contracted) speed in Mbps, if known. Used for the verdict, not by iperf3.
+    plan_down: float | None = None
+    plan_up: float | None = None
 
     def per_stream_mbps(self) -> float:
         factor = {"K": 0.001, "M": 1.0, "G": 1000.0}[self.bw_unit]

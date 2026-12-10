@@ -19,6 +19,35 @@ from reportlab.platypus import (Image, Paragraph, Preformatted, SimpleDocTemplat
 from firewall_monitor import FwCapture, loss_breakdown, window_packets, window_stats  # noqa: E402
 from iperf_runner import TestResult  # noqa: E402
 
+VERDICT_PDF = {   # background, border, text
+    "ok": ("#dcfce7", "#16a34a", "#14532d"),
+    "warn": ("#fef3c7", "#d97706", "#78350f"),
+    "bad": ("#fee2e2", "#dc2626", "#7f1d1d"),
+}
+
+
+def _verdict(result: TestResult):
+    from verdict import make_verdict   # imported here: verdict.py imports this module's neighbours
+    return None if result.error else make_verdict(result, *client_speeds(result))
+
+
+def _verdict_box(result: TestResult, width: float, body_style):
+    """A coloured box with the verdict headline and figures, or None when there's no plan to compare with."""
+    v = _verdict(result)
+    if not v:
+        return None
+    bg, border, ink = VERDICT_PDF[v.level]
+    style = ParagraphStyle("verdict", parent=body_style, fontSize=11, leading=15,
+                           textColor=colors.HexColor(ink))
+    box = Table([[Paragraph(f"<b>{v.headline}.</b> {v.detail}", style)]], colWidths=[width])
+    box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)),
+        ("LINEBEFORE", (0, 0), (0, -1), 4, colors.HexColor(border)),
+        ("LEFTPADDING", (0, 0), (-1, -1), 14), ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+        ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+    ]))
+    return box
+
 COLORS = {"down": "#73bf69", "up": "#f2cc0c"}          # green / yellow, like the NMS graphs
 CLIENT_COLORS = {"down": "#3f9a3a", "up": "#c98a00"}   # darker versions that read well on white paper
 
@@ -234,6 +263,12 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
 
     down, up = client_speeds(result)
 
+    def of_plan(mbps: float | None, plan: float | None, caption: str) -> str:
+        if mbps is None or not plan:
+            return caption
+        plan_text = f"{plan / 1000:g} Gbps" if plan >= 1000 else f"{plan:g} Mbps"
+        return f"{mbps / plan * 100:.0f}% of the {plan_text} plan"
+
     def tile(name: str, mbps: float | None, colour, caption: str):
         if mbps is None:
             value, u = "—", "not measured"
@@ -253,15 +288,19 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
                                          ("LINEABOVE", (0, 0), (0, 0), 4, DOWN)]))
     else:
         half = width / 2 - 6
-        tiles = Table([[tile("Download", down, DOWN, "Data coming into the school"), "",
-                        tile("Upload", up, UP, "Data going out from the school")]],
+        tiles = Table([[tile("Download", down, DOWN, of_plan(down, cfg.plan_down, "Data coming into the school")), "",
+                        tile("Upload", up, UP, of_plan(up, cfg.plan_up, "Data going out from the school"))]],
                       colWidths=[half, 12, half])
         tiles.setStyle(TableStyle(pad + [
             ("BOX", (0, 0), (0, 0), 0.8, LINE), ("BOX", (2, 0), (2, 0), 0.8, LINE),
             ("LINEABOVE", (0, 0), (0, 0), 4, DOWN), ("LINEABOVE", (2, 0), (2, 0), 4, UP),
         ]))
 
-    story = [header, Spacer(1, 0.8 * cm), tiles, Spacer(1, 0.9 * cm)]
+    story = [header, Spacer(1, 0.6 * cm)]
+    box = _verdict_box(result, width, body)
+    if box:
+        story += [box, Spacer(1, 0.5 * cm)]
+    story += [tiles, Spacer(1, 0.9 * cm)]
 
     if result.intervals or result.firewall:
         story += [Paragraph("Speed during the test", h2), Spacer(1, 4),
@@ -315,6 +354,9 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
     if result.error:
         story += [Paragraph(f"<font color='#b91c1c'><b>Test error:</b> {result.error}</font>",
                             styles["Normal"]), Spacer(1, 0.3 * cm)]
+    box = _verdict_box(result, 17 * cm, styles["Normal"])
+    if box:
+        story += [box, Spacer(1, 0.4 * cm)]
 
     if result.firewall:
         story += _firewall_section(result, styles)
@@ -362,6 +404,8 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
         ["Bandwidth per stream", f"{cfg.bandwidth:g} {cfg.bw_unit}bps" if cfg.bandwidth > 0 else "unlimited"],
         ["Parallel streams", str(cfg.streams)],
         ["Requested total", f"{target:g} Mbps" if target > 0 else "unlimited"],
+        ["School plan (down / up)", f"{cfg.plan_down:g} / {cfg.plan_up:g} Mbps" if cfg.plan_down and cfg.plan_up
+         else "not given"],
         ["Packet length (-l)", f"{cfg.length} bytes" if cfg.protocol == "UDP" and cfg.length else "default"],
         ["iperf port", str(cfg.port)],
         ["Target (school WAN IP)", cfg.target],

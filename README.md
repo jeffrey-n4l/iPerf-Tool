@@ -28,12 +28,14 @@ The first run installs everything it needs (about a minute). After that it opens
 1. Connect the N4L VPN.
 2. Turn on the test (reflection) rules on the school's Palo Alto.
 3. Enter the firewall API username and password, then pick the school from **Select school** (type part of the name to search). The app connects to the firewall, finds the port in zone INTERNET and fills in the school's WAN IP.
-4. Type the school's proper name in **Name on report** (remembered for next time).
+4. Type the school's proper name in **Name on report**, and its **plan speed** (download / upload in Mbps). Both are remembered for next time.
 5. Type the iperf server (SSH) password.
-6. Choose UDP or TCP, the duration, the speed per stream and the number of streams. The blue box shows the total.
-7. Click **Run test**. The app first checks that the firewall answers, the lab login works and the school answers on port 5201 (the reflection rules). If a check fails, it says what to fix and doesn't run the test. Then download and upload update live. **Stop test** ends a test early.
-8. Click **Save report to PDF** for the school, or **Save technical report** for N4L / the ISP.
+6. Click **Run test**. The app first checks that the firewall answers, the lab login works and the school answers on port 5201 (the reflection rules). If a check fails, it says what to fix and doesn't run the test. Then download and upload update live on the chart. **Stop test** ends a test early.
+7. When it finishes, the box at the top says whether the school gets its plan speed: ✅ 90% of plan or more, ⚠ 70–90%, ❌ under 70%, and where traffic was lost if it's clear.
+8. Click **Save report to PDF** for the school. The verdict is on the report too.
 9. Turn the school's test rules off again.
+
+**Simple and Advanced.** The app opens in **Simple** mode: it runs UDP at 105% of the download plan, as 8 streams for 15 seconds. Sending a little more than the plan means the ISP's speed limit, not the test, is what caps the result. **Advanced** shows the full iperf3 options (protocol, duration, speed per stream, streams), the WAN and management IPs, the extra result cards, the raw output and **Save technical report**. In Advanced, the plan speed is optional; without it there's no verdict. The app remembers which mode you used last.
 
 Passwords are only kept while the app is open and are never saved.
 
@@ -51,6 +53,8 @@ The names typed into **Name on report** are saved per person, outside the tool f
 
 - Mac: `~/Library/Application Support/iPerf Tool/school_names.json`
 - Windows: `%APPDATA%\iPerf Tool\school_names.json`
+
+Plan speeds (`school_plans.json`) and the Simple/Advanced choice (`settings.json`) are kept in the same folder.
 
 ## Fixed settings
 
@@ -70,6 +74,7 @@ The code is in `src/`:
 | `report.py` | Chart and PDF reports |
 | `schools.py` | Loads the school list and remembered report names |
 | `preflight.py` | The checks run before each test |
+| `verdict.py` | Simple-mode test settings and the verdict against the plan |
 
 Run it without the launcher:
 
