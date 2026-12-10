@@ -27,7 +27,7 @@ from preflight import CHECKS, run_checks  # noqa: E402
 from schools import (load_lab_settings, load_plan, load_report_names, load_schools,  # noqa: E402
                      load_setting, save_plan, save_report_name, save_setting)
 from report import build_pdf, build_technical_pdf, client_speeds, default_filename, draw_wan_chart  # noqa: E402
-from verdict import (SIMPLE_DURATION, SIMPLE_OVERSHOOT, SIMPLE_STREAMS, apply_simple_settings,  # noqa: E402
+from verdict import (MEETS, SIMPLE_DURATION, SIMPLE_OVERSHOOT, SIMPLE_STREAMS, apply_simple_settings,  # noqa: E402
                      make_verdict, simple_rate_per_stream)
 
 APP_TITLE = "N4L iPerf Tool"
@@ -50,8 +50,8 @@ class App(ctk.CTk):
         super().__init__()
         brand.apply_app_theme(self)
         self.title(APP_TITLE)
-        self.geometry("1280x820")
-        self.minsize(1100, 700)
+        self.geometry("1280x880")
+        self.minsize(1100, 720)
         self.events: queue.Queue = queue.Queue()
         self.result: TestResult | None = None
         self.running = False
@@ -84,8 +84,10 @@ class App(ctk.CTk):
         self.school_labels = list(self.school_by_label)
 
         self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        self._build_header()
         self._build_form()
+        self._build_advanced()
         self._build_results()
         self._update_total()
         self._update_preview()
@@ -95,174 +97,165 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------------ form
 
+    def _logo_image(self, height: int):
+        """The N4L logo as a CTkImage (plum in light mode, white in dark mode), or None if the files are missing."""
+        if not (brand.LOGO.exists() and brand.LOGO_REVERSED.exists()):
+            return None
+        from PIL import Image
+        # The two files differ in size: scale the white one to the plum one's width (keeping its shape)
+        # and pad the plum one by the odd pixel, so both have the same size.
+        light, dark = Image.open(brand.LOGO).convert("RGBA"), Image.open(brand.LOGO_REVERSED).convert("RGBA")
+        dark = dark.resize((light.width, round(dark.height * light.width / dark.width)), Image.LANCZOS)
+        pad = Image.new("RGBA", dark.size, (0, 0, 0, 0))
+        pad.paste(light, (0, 0))
+        return ctk.CTkImage(light_image=pad, dark_image=dark, size=(round(height * dark.width / dark.height), height))
+
+    def _build_header(self):
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=18, pady=(14, 6))
+        bar.grid_columnconfigure(1, weight=1)
+        logo_h = 34
+        logo = self._logo_image(logo_h)
+        if logo:
+            ctk.CTkLabel(bar, image=logo, text="").grid(row=0, column=0, sticky="w")
+        # Clear space beside the logo at least its own height (N4L logo rule).
+        ctk.CTkLabel(bar, text="iPerf Tool", font=ctk.CTkFont(size=20, weight="bold")).grid(
+            row=0, column=1, sticky="w", padx=(logo_h if logo else 0, 0))
+        ctk.CTkSegmentedButton(bar, values=["Simple", "Advanced"], variable=self.mode, width=200,
+                               command=lambda _v: self._on_mode()).grid(row=0, column=2, sticky="e")
+
     def _build_form(self):
-        form = ctk.CTkScrollableFrame(self, width=340)
-        form.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=12)
-        form.grid_columnconfigure(1, weight=1)
+        left = ctk.CTkFrame(self, fg_color="transparent")
+        left.grid(row=1, column=0, sticky="nsew", padx=(12, 6), pady=6)
+        left.grid_rowconfigure(0, weight=1)
+        left.grid_columnconfigure(0, weight=1)
+        form = ctk.CTkScrollableFrame(left, width=330)
+        form.grid(row=0, column=0, sticky="nsew")
+        form.grid_columnconfigure(0, weight=1)
         self.form = form
         self._row = 0
         self.vars: dict[str, ctk.StringVar] = {}
+        small = ctk.CTkFont(size=11)
 
-        if brand.LOGO.exists() and brand.LOGO_REVERSED.exists():
-            from PIL import Image
-            # The two files differ in size: scale the white one to the plum one's width (keeping its shape)
-            # and pad the plum one by the odd pixel, so both have the same size.
-            light, dark = Image.open(brand.LOGO).convert("RGBA"), Image.open(brand.LOGO_REVERSED).convert("RGBA")
-            dark = dark.resize((light.width, round(dark.height * light.width / dark.width)), Image.LANCZOS)
-            pad = Image.new("RGBA", dark.size, (0, 0, 0, 0))
-            pad.paste(light, (0, 0))
-            logo = ctk.CTkImage(light_image=pad, dark_image=dark, size=(100, round(100 * dark.height / dark.width)))
-            # Clear space around the logo at least its own height (N4L logo rule).
-            ctk.CTkLabel(form, image=logo, text="").grid(row=self._row, column=0, columnspan=2, sticky="w",
-                                                         padx=6, pady=(6, 42))
-            self._row += 1
-
-        ctk.CTkSegmentedButton(form, values=["Simple", "Advanced"], variable=self.mode,
-                               command=lambda _v: self._on_mode()).grid(
-            row=self._row, column=0, columnspan=2, sticky="ew", padx=6, pady=(4, 2))
-        self._row += 1
-
-        self._section("School")
-        ctk.CTkLabel(form, text="Select school").grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
+        self._label(form, "School", top=4)
         self.vars["school_name"] = ctk.StringVar(value="")
         # Only MAX_LISTED entries go into the dropdown at once (building 2,500 menu items is slow);
         # typing filters the full list.
         self.school_box = ctk.CTkComboBox(form, values=self.school_labels[:MAX_LISTED] or ["(no school list loaded)"],
                                           variable=self.vars["school_name"], command=self._on_school_selected)
-        self.school_box.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
+        self._place(self.school_box)
         # Type to filter the list; Enter picks the first match.
         self.school_box._entry.bind("<KeyRelease>", self._filter_schools)
-        self._row += 1
-        self.school_list_note = ctk.CTkLabel(form, text=self._school_list_text(), text_color="gray",
-                                             font=ctk.CTkFont(size=11), anchor="w", justify="left", wraplength=320)
-        self.school_list_note.grid(row=self._row, column=0, columnspan=2, sticky="w", padx=6)
-        self._row += 1
-        self._entry("report_name", "Name on report", "", placeholder="e.g. Example High School")
-        self._entry("target", "School WAN IP", "", placeholder="filled in from the firewall", adv=True)
+        self.school_list_note = ctk.CTkLabel(form, text=self._school_list_text(), text_color="gray", font=small,
+                                             anchor="w", justify="left", wraplength=320)
+        self._place(self.school_list_note, pady=0)
+        self.fw_status = ctk.CTkLabel(form, text="Firewall not connected", text_color="gray", anchor="w",
+                                      justify="left", wraplength=320)
+        self._place(self.fw_status, pady=(2, 0))
+
+        self._field(form, "report_name", "Name on report", placeholder="e.g. Example High School")
 
         # Plan speed: download / upload in Mbps, remembered per school.
-        ctk.CTkLabel(form, text="Plan speed, Mbps").grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
+        self._label(form, "Plan speed (Mbps)")
         plan_row = ctk.CTkFrame(form, fg_color="transparent")
-        plan_row.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
-        plan_row.grid_columnconfigure((0, 2), weight=1)
+        self._place(plan_row)
+        plan_row.grid_columnconfigure((0, 1), weight=1)
         self.vars["plan_down"] = ctk.StringVar(value="")
         self.vars["plan_up"] = ctk.StringVar(value="")
         ctk.CTkEntry(plan_row, textvariable=self.vars["plan_down"], placeholder_text="download").grid(
-            row=0, column=0, sticky="ew")
-        ctk.CTkLabel(plan_row, text="/").grid(row=0, column=1, padx=4)
+            row=0, column=0, sticky="ew", padx=(0, 4))
         ctk.CTkEntry(plan_row, textvariable=self.vars["plan_up"], placeholder_text="upload").grid(
-            row=0, column=2, sticky="ew")
-        self._row += 1
-        self.plan_note = ctk.CTkLabel(form, text="", text_color="gray", font=ctk.CTkFont(size=11),
-                                      anchor="w", justify="left", wraplength=190)
-        self.plan_note.grid(row=self._row, column=1, sticky="w", padx=6)
-        self._row += 1
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        self.plan_note = ctk.CTkLabel(form, text="", text_color="gray", font=small, anchor="w", justify="left")
+        self._place(self.plan_note, pady=0)
 
-        self._section("School firewall (Palo Alto)")
-        self._entry("fw_host", "Management IP", "", placeholder="filled in from the school list", adv=True)
-        self._entry("fw_user", "API username", "")
-        self._entry("fw_password", "API password", "", show="•")
-        self.fw_connect_btn = ctk.CTkButton(self.form, text="Connect", width=100, command=self._fw_connect)
-        self.fw_connect_btn.grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
-        self.fw_status = ctk.CTkLabel(self.form, text="Not connected", text_color="gray", anchor="w",
-                                      wraplength=200, justify="left")
-        self.fw_status.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
-        self._row += 1
-        self._entry("fw_interval", "Sample every, s", "2", adv=True)
+        self._label(form, "Firewall API password")
+        pw_row = ctk.CTkFrame(form, fg_color="transparent")
+        self._place(pw_row)
+        pw_row.grid_columnconfigure(0, weight=1)
+        self.vars["fw_password"] = ctk.StringVar(value="")
+        ctk.CTkEntry(pw_row, textvariable=self.vars["fw_password"], show="•").grid(row=0, column=0, sticky="ew")
+        self.fw_connect_btn = ctk.CTkButton(pw_row, text="Connect", width=96, command=self._fw_connect)
+        self.fw_connect_btn.grid(row=0, column=1, padx=(8, 0))
 
-        self._section("iperf server (SSH)")
-        self._entry("ssh_password", "Password", "", show="•")
+        self._field(form, "ssh_password", "Lab server password", show="•")
 
-        # Simple mode: the test is worked out from the plan speed.
-        self.simple_summary = ctk.CTkLabel(form, text="", wraplength=320, justify="left", anchor="w",
-                                           fg_color=PANEL, text_color=("black", "white"), corner_radius=8)
-        self.simple_summary.grid(row=self._row, column=0, columnspan=2, sticky="ew", padx=6, pady=(14, 4),
-                                 ipady=6, ipadx=6)
+        # What the test will send: worked out from the plan (Simple) or the iperf3 options (Advanced).
+        self.simple_summary = ctk.CTkLabel(form, text="", text_color="gray", anchor="w", justify="left",
+                                           wraplength=320)
+        self._place(self.simple_summary, pady=(14, 4))
         self.simple_widgets.append(self.simple_summary)
-        self._row += 1
+        self.total_label = ctk.CTkLabel(form, text="", text_color="gray", anchor="w", justify="left",
+                                        wraplength=320)
+        self._place(self.total_label, pady=(14, 4))
+        self.adv_widgets.append(self.total_label)
+
+        self.run_btn = ctk.CTkButton(left, text=RUN_TEXT, height=44, font=ctk.CTkFont(size=15, weight="bold"),
+                                     command=self._run_or_stop)
+        self.run_btn.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        self.run_btn_colors = (self.run_btn.cget("fg_color"), self.run_btn.cget("hover_color"))
+
         for key in ("plan_down", "plan_up"):
             self.vars[key].trace_add("write", lambda *_: self._update_simple_summary())
 
-        self._section("iperf3 options", adv=True)
-        lbl = ctk.CTkLabel(form, text="Protocol")
-        lbl.grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
+    def _build_advanced(self):
+        """The iperf3 and firewall settings shown along the bottom in Advanced mode."""
+        box = ctk.CTkFrame(self)
+        box.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(6, 12))
+        self.adv_widgets.append(box)
+        for c in range(4):
+            box.grid_columnconfigure(c, weight=1, uniform="adv")
+
+        def cell(row, col, label, widget):
+            ctk.CTkLabel(box, text=label, anchor="w").grid(row=row * 2, column=col, sticky="w", padx=12,
+                                                         pady=(8 if row == 0 else 4, 0))
+            widget.grid(row=row * 2 + 1, column=col, sticky="ew", padx=12, pady=(2, 4))
+
+        def entry(key, default="", placeholder=None):
+            self.vars[key] = ctk.StringVar(value=default)
+            return ctk.CTkEntry(box, textvariable=self.vars[key], placeholder_text=placeholder)
+
         self.vars["protocol"] = ctk.StringVar(value="UDP")
-        seg = ctk.CTkSegmentedButton(form, values=["UDP", "TCP"], variable=self.vars["protocol"],
-                                     command=lambda _v: self._on_protocol())
-        seg.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
-        self.adv_widgets += [lbl, seg]
-        self._row += 1
-
-        self._entry("duration", "Duration, s (-t)", "15", adv=True)
-
-        # Bandwidth + unit on one row
-        lbl = ctk.CTkLabel(form, text="Bandwidth / stream (-b)")
-        lbl.grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
-        bw_row = ctk.CTkFrame(form, fg_color="transparent")
-        self.adv_widgets += [lbl, bw_row]
-        bw_row.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
+        cell(0, 0, "Protocol", ctk.CTkSegmentedButton(box, values=["UDP", "TCP"], variable=self.vars["protocol"],
+                                                      command=lambda _v: self._on_protocol()))
+        cell(0, 1, "Duration, s (-t)", entry("duration", "15"))
+        bw_row = ctk.CTkFrame(box, fg_color="transparent")
         bw_row.grid_columnconfigure(0, weight=1)
         self.vars["bandwidth"] = ctk.StringVar(value="100")
         ctk.CTkEntry(bw_row, textvariable=self.vars["bandwidth"]).grid(row=0, column=0, sticky="ew")
         self.vars["bw_unit"] = ctk.StringVar(value="M")
         ctk.CTkOptionMenu(bw_row, values=["K", "M", "G"], width=60, variable=self.vars["bw_unit"],
                           command=lambda _v: self._update_total()).grid(row=0, column=1, padx=(6, 0))
-        self._row += 1
+        cell(0, 2, "Bandwidth per stream (-b)", bw_row)
+        cell(0, 3, "Parallel streams (-P)", entry("streams", "8"))
 
-        self._entry("streams", "Parallel streams (-P)", "8", adv=True)
+        cell(1, 0, "Sample every, s", entry("fw_interval", "2"))
+        cell(1, 1, "School WAN IP", entry("target", placeholder="filled in from the firewall"))
+        cell(1, 2, "Firewall management IP", entry("fw_host", placeholder="from the school list"))
+        cell(1, 3, "API username", entry("fw_user", load_setting("fw_user", "")))
 
-        self.total_label = ctk.CTkLabel(form, text="", font=ctk.CTkFont(size=15, weight="bold"),
-                                        fg_color=PANEL, text_color=("black", "white"), corner_radius=8)
-        self.total_label.grid(row=self._row, column=0, columnspan=2, sticky="ew", padx=6, pady=(4, 10), ipady=6)
-        self.adv_widgets.append(self.total_label)
-        self._row += 1
+        self.cmd_preview = ctk.CTkLabel(box, text="", wraplength=1100, justify="left", anchor="w",
+                                        font=ctk.CTkFont(family="Menlo", size=11), text_color="gray")
+        self.cmd_preview.grid(row=4, column=0, columnspan=4, sticky="ew", padx=12, pady=(4, 10))
+
         for key in ("bandwidth", "streams"):
             self.vars[key].trace_add("write", lambda *_: self._update_total())
-
-        self.cmd_preview = ctk.CTkLabel(form, text="", wraplength=320, justify="left",
-                                        font=ctk.CTkFont(family="Menlo", size=11), text_color="gray")
-        self.cmd_preview.grid(row=self._row, column=0, columnspan=2, sticky="w", padx=6, pady=(10, 4))
-        self.adv_widgets.append(self.cmd_preview)
-        self._row += 1
-        for name in ("target", "protocol", "duration", "bandwidth",
-                     "bw_unit", "streams"):
+        for name in ("target", "protocol", "duration", "bandwidth", "bw_unit", "streams"):
             self.vars[name].trace_add("write", lambda *_: self._update_preview())
 
-        btns = ctk.CTkFrame(self, fg_color="transparent")
-        btns.grid(row=1, column=0, sticky="ew", padx=(12, 6), pady=(0, 12))
-        btns.grid_columnconfigure((0, 1), weight=1)
-        self.run_btn = ctk.CTkButton(btns, text=RUN_TEXT, height=40, command=self._run_or_stop)
-        self.run_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        self.run_btn_colors = (self.run_btn.cget("fg_color"), self.run_btn.cget("hover_color"))
-        self.pdf_btn = ctk.CTkButton(btns, text="Save report to PDF", height=40, state="disabled",
-                                     fg_color="transparent", border_width=2,
-                                     border_color=(brand.PLUM_WEB, brand.PLUM_50),
-                                     text_color=(brand.PLUM_WEB, "white"), hover_color=(brand.PLUM_TINT, "gray25"),
-                                     command=self._save_pdf)
-        self.pdf_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        self.tech_btn = ctk.CTkButton(btns, text="Save technical report", height=28, state="disabled",
-                                      fg_color="transparent", border_width=1, text_color=("gray20", "gray80"),
-                                      command=lambda: self._save_pdf(technical=True))
-        self.tech_btn.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        self.adv_widgets.append(self.tech_btn)
-
-    def _section(self, title: str, adv: bool = False):
-        lbl = ctk.CTkLabel(self.form, text=title, font=ctk.CTkFont(size=13, weight="bold"))
-        lbl.grid(row=self._row, column=0, columnspan=2, sticky="w", padx=6, pady=(12, 2))
-        if adv:
-            self.adv_widgets.append(lbl)
+    def _label(self, parent, text: str, top: int = 12):
+        ctk.CTkLabel(parent, text=text, anchor="w").grid(row=self._row, column=0, sticky="w", padx=6, pady=(top, 2))
         self._row += 1
 
-    def _entry(self, key, label, default, show=None, placeholder=None, adv: bool = False):
-        lbl = ctk.CTkLabel(self.form, text=label)
-        lbl.grid(row=self._row, column=0, sticky="w", padx=6, pady=4)
+    def _place(self, widget, pady=(0, 2)):
+        widget.grid(row=self._row, column=0, sticky="ew", padx=6, pady=pady)
+        self._row += 1
+
+    def _field(self, parent, key, label, default="", show=None, placeholder=None):
+        self._label(parent, label)
         self.vars[key] = ctk.StringVar(value=default)
-        e = ctk.CTkEntry(self.form, textvariable=self.vars[key], show=show,
-                         placeholder_text=placeholder)
-        e.grid(row=self._row, column=1, sticky="ew", padx=6, pady=4)
-        if adv:
-            self.adv_widgets += [lbl, e]
-        self._row += 1
+        e = ctk.CTkEntry(parent, textvariable=self.vars[key], show=show, placeholder_text=placeholder)
+        self._place(e)
         return e
 
     # ------------------------------------------------------------ simple / advanced
@@ -280,8 +273,14 @@ class App(ctk.CTk):
             w.grid_remove() if simple else w.grid()
         for w in self.simple_widgets:
             w.grid() if simple else w.grid_remove()
-        self.plan_note.configure(text="Download / upload, remembered per school" if simple else
+        self.plan_note.configure(text="Download / upload · remembered per school" if simple else
                                  "Optional: gives a verdict against the plan")
+        for key in getattr(self, "cards", {}):
+            self._refresh_card(key)
+        if hasattr(self, "cards_frame"):
+            # Simple: the two figures share the width; Advanced: five equal columns.
+            for i in (2, 3, 4):
+                self.cards_frame.grid_columnconfigure(i, weight=0 if simple else 1, uniform="" if simple else "cards")
         if hasattr(self, "fig") and not self.running:
             self._redraw_chart()
 
@@ -304,16 +303,17 @@ class App(ctk.CTk):
         except ValueError:
             plan = None
         if not plan:
-            self.simple_summary.configure(text="Enter the school's plan speed to set up the test.")
+            self.simple_summary.configure(text="Enter the school's plan speed to set up the test.", text_color="gray")
             return
         per = simple_rate_per_stream(plan[0])
         total = per * SIMPLE_STREAMS
         total_text = f"{total / 1000:.2f} Gbps" if total >= 1000 else f"{total:,.0f} Mbps"
-        text = (f"Test: {total_text} for {SIMPLE_DURATION} s "
-                f"({SIMPLE_OVERSHOOT * 100:.0f}% of the download plan, UDP, {SIMPLE_STREAMS} streams)")
-        if total >= HIGH_RATE_MBPS:
+        text = (f"Test: UDP, {total_text} for {SIMPLE_DURATION} s "
+                f"({SIMPLE_OVERSHOOT * 100:.0f}% of the download plan, {SIMPLE_STREAMS} streams)")
+        high = total >= HIGH_RATE_MBPS
+        if high:
             text += "\n⚠ 2 Gbps+ can affect performance – run out of hours"
-        self.simple_summary.configure(text=text)
+        self.simple_summary.configure(text=text, text_color=ATTENTION if high else "gray")
 
     def _school_list_text(self) -> str:
         if self.school_error:
@@ -346,7 +346,7 @@ class App(ctk.CTk):
         if self.vars["fw_user"].get().strip() and self.vars["fw_password"].get():
             self._fw_connect()
         else:
-            self.fw_status.configure(text="Enter the API username and password, then Connect.", text_color="gray")
+            self.fw_status.configure(text="Enter the firewall API password, then Connect.", text_color="gray")
 
     def _selected_school_name(self) -> str:
         typed = self.vars["report_name"].get().strip()
@@ -360,6 +360,14 @@ class App(ctk.CTk):
         host = self.vars["fw_host"].get().strip()
         user = self.vars["fw_user"].get().strip()
         password = self.vars["fw_password"].get()
+        if not user:
+            self.fw_status.configure(text="⚠ Set the firewall API username once under Advanced. It's remembered.",
+                                     text_color=ATTENTION)
+            return
+        if not host:
+            self.fw_status.configure(text="⚠ Pick a school first (or type its management IP under Advanced).",
+                                     text_color=ATTENTION)
+            return
         self.fw_connect_btn.configure(state="disabled", text="Connecting…")
         self.fw_status.configure(text="Connecting…", text_color="gray")
 
@@ -385,6 +393,7 @@ class App(ctk.CTk):
         if self.fw:
             self.fw.close()
         self.fw = fw
+        save_setting("fw_user", self.vars["fw_user"].get().strip())   # not secret; the password never is saved
         wan = default_wan(ifaces)          # the interface in zone INTERNET
         self.fw_wan = wan
         self.fw_connect_btn.configure(state="normal", text="Reconnect")
@@ -419,10 +428,11 @@ class App(ctk.CTk):
             return
         total_mbps = bw * n * {"K": 0.001, "M": 1, "G": 1000}[unit]
         total = f"{total_mbps / 1000:g} Gbps" if total_mbps >= 1000 else f"{total_mbps:g} Mbps"
-        text = f"{bw:g} {unit}bps × {n} streams = {total}"
-        if total_mbps >= HIGH_RATE_MBPS:
+        text = f"Test: {bw:g} {unit}bps × {n} streams = {total}"
+        high = total_mbps >= HIGH_RATE_MBPS
+        if high:
             text += "\n⚠ 2 Gbps+ can affect performance – run out of hours"
-        self.total_label.configure(text=text)
+        self.total_label.configure(text=text, text_color=ATTENTION if high else "gray")
 
     def _update_preview(self):
         try:
@@ -464,53 +474,85 @@ class App(ctk.CTk):
 
     def _build_results(self):
         panel = ctk.CTkFrame(self)
-        panel.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=(6, 12), pady=12)
+        panel.grid(row=1, column=1, sticky="nsew", padx=(6, 12), pady=6)
         panel.grid_columnconfigure(0, weight=1)
         panel.grid_rowconfigure(3, weight=3)
-        panel.grid_rowconfigure(5, weight=1)
+        panel.grid_rowconfigure(6, weight=1)
 
         self.status = ctk.CTkLabel(panel, text="Ready. Connect the VPN and enable the school's Palo Alto reflection rules, then run a test.",
-                                   anchor="w", justify="left", wraplength=850, font=ctk.CTkFont(size=13))
-        self.status.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
+                                   anchor="w", justify="left", wraplength=820, font=ctk.CTkFont(size=13))
+        self.status.grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 4))
 
         # Verdict against the school's plan, shown once a test with a plan speed has finished.
-        self.verdict_label = ctk.CTkLabel(panel, text="", anchor="w", justify="left", wraplength=850,
+        self.verdict_label = ctk.CTkLabel(panel, text="", anchor="w", justify="left", wraplength=820,
                                           font=ctk.CTkFont(size=15), corner_radius=8)
-        self.verdict_label.grid(row=1, column=0, sticky="ew", padx=12, pady=(2, 6), ipadx=10, ipady=8)
+        self.verdict_label.grid(row=1, column=0, sticky="ew", padx=14, pady=(2, 6), ipadx=10, ipady=8)
         self.verdict_label.grid_remove()
 
         cards = ctk.CTkFrame(panel, fg_color="transparent")
-        cards.grid(row=2, column=0, sticky="ew", padx=8)
-        self.cards = {}
-        for i, (key, title) in enumerate([("fw_in", "School download (firewall WAN in)"),
-                                          ("fw_out", "School upload (delivered)"),
-                                          ("loop", "Loop throughput (iperf)"),
-                                          ("loss", "Packet loss"), ("jitter", "Jitter / Retransmits")]):
-            cards.grid_columnconfigure(i, weight=1)
-            card = ctk.CTkFrame(cards, corner_radius=10)
-            card.grid(row=0, column=i, sticky="ew", padx=4, pady=4)
+        cards.grid(row=2, column=0, sticky="ew", padx=10)
+        self.cards, self.card_titles, self.sub_adv, self.sub_plan = {}, {}, {}, {}
+        # key: (Simple title, Advanced title)
+        self.cards_frame = cards
+        for i, (key, titles) in enumerate([("fw_in", ("Download", "Download (firewall in)")),
+                                           ("fw_out", ("Upload", "Upload (delivered)")),
+                                           ("loop", ("", "Loop (iperf)")),
+                                           ("loss", ("", "Packet loss")), ("jitter", ("", "Jitter / retransmits"))]):
+            cards.grid_columnconfigure(i, weight=1, uniform="cards")
+            card = ctk.CTkFrame(cards, corner_radius=10, fg_color=("gray93", "gray21"))
+            card.grid(row=0, column=i, sticky="nsew", padx=4, pady=4)
             if key in ("loop", "loss", "jitter"):
                 self.adv_widgets.append(card)
-            ctk.CTkLabel(card, text=title, text_color="gray").pack(anchor="w", padx=12, pady=(8, 0))
-            val = ctk.CTkLabel(card, text="—", font=ctk.CTkFont(size=22, weight="bold"))
-            val.pack(anchor="w", padx=12)
-            sub = ctk.CTkLabel(card, text=" ", text_color="gray", font=ctk.CTkFont(size=11),
-                               wraplength=170, justify="left")
-            sub.pack(anchor="w", padx=12, pady=(0, 8))
+            title = ctk.CTkLabel(card, text=titles[1], text_color="gray")
+            title.pack(anchor="w", padx=14, pady=(10, 0))
+            self.card_titles[key] = (title, titles)
+            val = ctk.CTkLabel(card, text="—", font=ctk.CTkFont(size=24, weight="bold"))
+            val.pack(anchor="w", padx=14)
+            sub = ctk.CTkLabel(card, text=" ", text_color="gray", font=ctk.CTkFont(size=12),
+                               wraplength=150, justify="left")
+            sub.pack(anchor="w", padx=14, pady=(0, 10))
             self.cards[key] = (val, sub)
 
         dark = ctk.get_appearance_mode() == "Dark"
         self.fg, self.bg = ("#e5e7eb", "#2b2b2b") if dark else ("#000000", "#ffffff")
-        self.fig = Figure(figsize=(7, 4.2), dpi=100, facecolor=self.bg)
+        self.fig = Figure(figsize=(7, 3.6), dpi=100, facecolor=self.bg)
         self._reset_chart()
         self.canvas = FigureCanvasTkAgg(self.fig, master=panel)
-        self.canvas.get_tk_widget().grid(row=3, column=0, sticky="nsew", padx=12, pady=6)
+        self.canvas.get_tk_widget().grid(row=3, column=0, sticky="nsew", padx=14, pady=6)
+
+        btns = ctk.CTkFrame(panel, fg_color="transparent")
+        btns.grid(row=4, column=0, sticky="w", padx=14, pady=(2, 10))
+        outline = dict(height=36, state="disabled", fg_color="transparent", border_width=2,
+                       border_color=(brand.PLUM_WEB, brand.PLUM_50), text_color=(brand.PLUM_WEB, "white"),
+                       hover_color=(brand.PLUM_TINT, "gray25"))
+        self.pdf_btn = ctk.CTkButton(btns, text="Save report to PDF", command=self._save_pdf, **outline)
+        self.pdf_btn.grid(row=0, column=0, padx=(0, 10))
+        self.tech_btn = ctk.CTkButton(btns, text="Save technical report",
+                                      command=lambda: self._save_pdf(technical=True), **outline)
+        self.tech_btn.grid(row=0, column=1)
+        self.adv_widgets.append(self.tech_btn)
 
         raw = ctk.CTkLabel(panel, text="Raw output", anchor="w")
-        raw.grid(row=4, column=0, sticky="ew", padx=12)
-        self.log = ctk.CTkTextbox(panel, font=ctk.CTkFont(family="Menlo", size=11), wrap="none")
-        self.log.grid(row=5, column=0, sticky="nsew", padx=12, pady=(2, 12))
+        raw.grid(row=5, column=0, sticky="ew", padx=14)
+        self.log = ctk.CTkTextbox(panel, font=ctk.CTkFont(family="Menlo", size=11), wrap="none", height=110)
+        self.log.grid(row=6, column=0, sticky="nsew", padx=14, pady=(2, 12))
         self.adv_widgets += [raw, self.log]
+
+    def _set_sub(self, key: str, text: str):
+        """The small line under a result figure (technical detail; Simple mode shows % of plan when known)."""
+        self.sub_adv[key] = text
+        self._refresh_card(key)
+
+    def _refresh_card(self, key: str):
+        title, titles = self.card_titles[key]
+        simple = self._simple()
+        title.configure(text=titles[0] if simple else titles[1])
+        plan = self.sub_plan.get(key) if simple else None
+        sub = self.cards[key][1]
+        if plan:
+            sub.configure(text=plan[0], text_color=plan[1])
+        else:
+            sub.configure(text=self.sub_adv.get(key, " "), text_color="gray")
 
     def _reset_chart(self):
         self.plotted: list[Interval] = []
@@ -586,9 +628,11 @@ class App(ctk.CTk):
         self.pdf_btn.configure(state="disabled")
         self.tech_btn.configure(state="disabled")
         self.log.delete("1.0", "end")
-        for val, sub in self.cards.values():
+        self.sub_adv.clear()
+        self.sub_plan.clear()
+        for key, (val, _sub) in self.cards.items():
             val.configure(text="—")
-            sub.configure(text=" ")
+            self._refresh_card(key)
         self._reset_chart()
         self.check_names = [c.format(port=cfg.port) for c in CHECKS]
         self.check_states = ["waiting"] * len(self.check_names)
@@ -699,17 +743,16 @@ class App(ctk.CTk):
                 elif kind == "event" and isinstance(payload, Interval):
                     self._plot_interval(payload)
                     if self.running and self.pending is None:
-                        val, sub = self.cards["loop"]
-                        val.configure(text=f"{payload.mbps:.1f} Mbps")
-                        sub.configure(text=f"{'sending' if payload.kind == 'sent' else 'receiving'}"
-                                           f" · live · {payload.end:.0f} s")
+                        self.cards["loop"][0].configure(text=f"{payload.mbps:.1f} Mbps")
+                        self._set_sub("loop", f"{'sending' if payload.kind == 'sent' else 'receiving'}"
+                                              f" · live · {payload.end:.0f} s")
                 elif kind == "fw_sample" and isinstance(payload, FwSample):
                     self._redraw_chart()
                     if self.running and self.pending is None:
                         self.cards["fw_in"][0].configure(text=f"{payload.in_mbps:.1f} Mbps")
-                        self.cards["fw_in"][1].configure(text="live · arriving at firewall")
+                        self._set_sub("fw_in", "live · arriving at firewall")
                         self.cards["fw_out"][0].configure(text=f"≤ {payload.out_mbps:.1f} Mbps")
-                        self.cards["fw_out"][1].configure(text="live · firewall sending (delivered figure at the end)")
+                        self._set_sub("fw_out", "live · firewall sending (delivered figure at the end)")
                 elif kind == "check":
                     i, state = payload
                     self.check_states[i] = state
@@ -762,14 +805,14 @@ class App(ctk.CTk):
         losses, jitters, retrans = [], [], []
         sums = res.receiver_summaries()
         if sums:
-            val, sub = self.cards["loop"]
+            val = self.cards["loop"][0]
             if len(sums) == 1:
                 val.configure(text=f"{sums[0].mbps:.1f} Mbps")
-                sub.configure(text=f"{sums[0].mbps / target * 100:.0f}% of {target:g} Mbps requested"
+                self._set_sub("loop", f"{sums[0].mbps / target * 100:.0f}% of {target:g} Mbps requested"
                               if target > 0 else "average")
             else:
                 val.configure(text=" / ".join(f"{s.mbps:.0f}" for s in sums) + " Mbps")
-                sub.configure(text=" / ".join(s.series for s in sums))
+                self._set_sub("loop", " / ".join(s.series for s in sums))
         for s in sums:
             if s.loss_pct is not None:
                 losses.append(f"{s.series[0]}: {s.loss_pct:g}%")
@@ -780,10 +823,10 @@ class App(ctk.CTk):
                 retrans.append(f"{s.retransmits} retr")
         if losses:
             self.cards["loss"][0].configure(text=losses[0].split(": ")[1] if len(losses) == 1 else " / ".join(losses))
-            self.cards["loss"][1].configure(text="lost datagrams")
+            self._set_sub("loss", "lost datagrams")
         if jitters or retrans:
             self.cards["jitter"][0].configure(text=" / ".join(jitters or retrans))
-            self.cards["jitter"][1].configure(text="UDP jitter" if jitters else "TCP retransmits")
+            self._set_sub("jitter", "UDP jitter" if jitters else "TCP retransmits")
 
         if res.stopped:
             self.status.configure(text="Test stopped. Nothing was saved.", text_color=NORMAL)
@@ -794,6 +837,13 @@ class App(ctk.CTk):
             tint, _accent = brand.VERDICT[verdict.level]
             self.verdict_label.configure(text=verdict.text, fg_color=tint, text_color="black")
             self.verdict_label.grid()
+            # Simple mode shows "% of plan" under the two figures.
+            for key, pct, plan in (("fw_in", verdict.down_pct, res.config.plan_down),
+                                   ("fw_out", verdict.up_pct, res.config.plan_up)):
+                if pct is not None and plan:
+                    self.sub_plan[key] = (f"{pct * 100:.0f}% of {plan:,g} Mbps plan",
+                                          GOOD if pct >= MEETS else ATTENTION)
+                    self._refresh_card(key)
         if res.error:
             self.status.configure(text=f"⚠ {res.error}", text_color=ATTENTION)
             messagebox.showerror(APP_TITLE, res.error)
@@ -830,7 +880,7 @@ class App(ctk.CTk):
             peak = (f"peak ≈ link speed (sample timing artefact)" if ws.in_peak_artefact
                     else f"peak {ws.in_peak:.0f} Mbps" + (f" ({ws.in_peak / link * 100:.0f}% of link)" if link else ""))
             self.cards["fw_in"][0].configure(text=f"{ws.in_avg:.1f} Mbps")
-            self.cards["fw_in"][1].configure(text=f"arrived at firewall · {peak}")
+            self._set_sub("fw_in", f"arrived at firewall · {peak}")
             # Upload: the firewall's WAN out is only what it pushed onto its port; the ISP drops anything
             # above the upload limit after that. What got through is what reached the lab (iperf).
             # iperf only counts payload; convert to the on-the-wire rate so it matches the firewall figures.
@@ -838,10 +888,10 @@ class App(ctk.CTk):
             if delivered is not None:
                 share = f" · {min(delivered / ws.out_avg, 1) * 100:.0f}% got through" if ws.out_avg > 0 else ""
                 self.cards["fw_out"][0].configure(text=f"{delivered:.1f} Mbps")
-                self.cards["fw_out"][1].configure(text=f"on the wire · firewall sent {ws.out_avg:.0f} Mbps{share}")
+                self._set_sub("fw_out", f"on the wire · firewall sent {ws.out_avg:.0f} Mbps{share}")
             else:
                 self.cards["fw_out"][0].configure(text=f"≤ {ws.out_avg:.1f} Mbps")
-                self.cards["fw_out"][1].configure(text="firewall sent (iperf gave no received figure)")
+                self._set_sub("fw_out", "firewall sent (iperf gave no received figure)")
         if cap.error:
             return f"⚠ {cap.error}", ATTENTION
         totals = res.udp_totals()
