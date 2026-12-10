@@ -11,7 +11,7 @@ import time
 import traceback
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 import customtkinter as ctk
 import matplotlib
@@ -26,7 +26,8 @@ from iperf_runner import Interval, Summary, TestConfig, TestResult, run_test  # 
 from preflight import CHECKS, run_checks  # noqa: E402
 from schools import (load_lab_settings, load_plan, load_report_names, load_schools,  # noqa: E402
                      load_setting, save_plan, save_report_name, save_setting)
-from report import build_pdf, build_technical_pdf, client_speeds, default_filename, draw_wan_chart  # noqa: E402
+from history import Saved, has_data, open_path, reports_root, save_test  # noqa: E402
+from report import client_speeds, draw_wan_chart  # noqa: E402
 from verdict import (MEETS, SIMPLE_DURATION, SIMPLE_OVERSHOOT, SIMPLE_STREAMS, apply_simple_settings,  # noqa: E402
                      make_verdict, simple_rate_per_stream)
 
@@ -477,7 +478,7 @@ class App(ctk.CTk):
         panel.grid(row=1, column=1, sticky="nsew", padx=(6, 12), pady=6)
         panel.grid_columnconfigure(0, weight=1)
         panel.grid_rowconfigure(3, weight=3)
-        panel.grid_rowconfigure(6, weight=1)
+        panel.grid_rowconfigure(7, weight=1)
 
         self.status = ctk.CTkLabel(panel, text="Ready. Connect the VPN and enable the school's Palo Alto reflection rules, then run a test.",
                                    anchor="w", justify="left", wraplength=820, font=ctk.CTkFont(size=13))
@@ -521,21 +522,28 @@ class App(ctk.CTk):
         self.canvas.get_tk_widget().grid(row=3, column=0, sticky="nsew", padx=14, pady=6)
 
         btns = ctk.CTkFrame(panel, fg_color="transparent")
-        btns.grid(row=4, column=0, sticky="w", padx=14, pady=(2, 10))
+        btns.grid(row=4, column=0, sticky="w", padx=14, pady=(2, 4))
         outline = dict(height=36, state="disabled", fg_color="transparent", border_width=2,
                        border_color=(brand.PLUM_WEB, brand.PLUM_50), text_color=(brand.PLUM_WEB, "white"),
                        hover_color=(brand.PLUM_TINT, "gray25"))
-        self.pdf_btn = ctk.CTkButton(btns, text="Save report to PDF", command=self._save_pdf, **outline)
+        self.pdf_btn = ctk.CTkButton(btns, text="Open report", command=self._open_report, **outline)
         self.pdf_btn.grid(row=0, column=0, padx=(0, 10))
-        self.tech_btn = ctk.CTkButton(btns, text="Save technical report",
-                                      command=lambda: self._save_pdf(technical=True), **outline)
-        self.tech_btn.grid(row=0, column=1)
+        self.saved_btn = ctk.CTkButton(btns, text="Show saved tests", command=self._show_saved,
+                                       **{**outline, "state": "normal"})
+        self.saved_btn.grid(row=0, column=1, padx=(0, 10))
+        self.tech_btn = ctk.CTkButton(btns, text="Open technical report",
+                                      command=lambda: self._open_report(technical=True), **outline)
+        self.tech_btn.grid(row=0, column=2, padx=(0, 10))
         self.adv_widgets.append(self.tech_btn)
+        self.saved_note = ctk.CTkLabel(panel, text="Every test is saved automatically.", text_color="gray",
+                                       anchor="w", font=ctk.CTkFont(size=11))
+        self.saved_note.grid(row=5, column=0, sticky="w", padx=14, pady=(0, 6))
+        self.saved: Saved | None = None
 
         raw = ctk.CTkLabel(panel, text="Raw output", anchor="w")
-        raw.grid(row=5, column=0, sticky="ew", padx=14)
+        raw.grid(row=6, column=0, sticky="ew", padx=14)
         self.log = ctk.CTkTextbox(panel, font=ctk.CTkFont(family="Menlo", size=11), wrap="none", height=110)
-        self.log.grid(row=6, column=0, sticky="nsew", padx=14, pady=(2, 12))
+        self.log.grid(row=7, column=0, sticky="nsew", padx=14, pady=(2, 12))
         self.adv_widgets += [raw, self.log]
 
     def _set_sub(self, key: str, text: str):
@@ -610,6 +618,10 @@ class App(ctk.CTk):
         school = self.school_by_label.get(self.vars["school_name"].get().strip())
         if school and cfg.plan_down and cfg.plan_up:
             save_plan(school.hostname, cfg.plan_down, cfg.plan_up)
+        typed = self.vars["report_name"].get().strip()
+        if school and typed:
+            save_report_name(school.hostname, typed)   # pre-fill it next time this school is picked
+        self.saved = None
         self.verdict_label.grid_remove()
         poller = FirewallPoller(self.fw, self.fw_wan, interval,
                                 on_sample=lambda s: self.events.put(("fw_sample", s, rid)),
@@ -849,13 +861,11 @@ class App(ctk.CTk):
             messagebox.showerror(APP_TITLE, res.error)
         elif self._simple() and (fw_note is None or not fw_note[0].startswith("⚠")):
             # The verdict says it all; the packet-loss detail is in Advanced and the technical report.
-            self.status.configure(text="Test complete. Save the report to PDF if you need one.",
-                                  text_color=NORMAL)
+            self.status.configure(text="Test complete.", text_color=NORMAL)
         elif fw_note:
             self.status.configure(text=fw_note[0], text_color=fw_note[1])
         else:
-            self.status.configure(text="Test complete. Save a PDF report if you need one.",
-                                  text_color=NORMAL)
+            self.status.configure(text="Test complete.", text_color=NORMAL)
             no_detail = [s for s in {i.series for i in res.intervals}
                          if sum(1 for i in res.intervals if i.series == s and i.kind == "received") <= 1]
             if no_detail and res.config.direction != "reverse":
@@ -863,9 +873,30 @@ class App(ctk.CTk):
                     text="Test complete. VM-A only reported an average, so the received line is flat. "
                          "Use Reverse (-R) for per-second received figures.",
                     text_color=ATTENTION)
-        if res.intervals or res.summaries or (res.firewall and res.firewall.samples):
-            self.pdf_btn.configure(state="normal")
-            self.tech_btn.configure(state="normal")
+        self._autosave(res)
+
+    def _autosave(self, res: TestResult):
+        """Save both PDFs and a history.csv row for every test that produced results."""
+        if not has_data(res):
+            self.saved_note.configure(text="Nothing was measured, so nothing was saved.", text_color="gray")
+            return
+        self.saved_note.configure(text="Saving…", text_color="gray")
+        self.update_idletasks()
+        try:
+            self.saved = save_test(res, self.mode.get())
+        except Exception as e:      # e.g. Documents not writable; the result on screen is still there
+            traceback.print_exc()
+            self.saved = None
+            self.saved_note.configure(text=f"⚠ Couldn't save this test: {e}", text_color=ATTENTION)
+            return
+        where = Path(self.saved.folder)
+        try:
+            where = where.relative_to(Path.home())
+        except ValueError:
+            pass
+        self.saved_note.configure(text=f"Saved automatically to {where}", text_color="gray")
+        self.pdf_btn.configure(state="normal")
+        self.tech_btn.configure(state="normal")
 
     def _finish_firewall(self, res: TestResult):
         """Fill the firewall cards. Returns (status text, colour) or None."""
@@ -906,28 +937,22 @@ class App(ctk.CTk):
             return "Test complete, but no firewall samples fell inside the test window.", ATTENTION
         return None
 
-    def _save_pdf(self, technical: bool = False):
-        if not self.result:
+    def _open_report(self, technical: bool = False):
+        path = self.saved and (self.saved.technical if technical else self.saved.report)
+        if not path or not path.exists():
+            messagebox.showinfo(APP_TITLE, "That report isn't there any more. Use Show saved tests to find it.")
             return
-        path = filedialog.asksaveasfilename(
-            title="Save technical report" if technical else "Save client report",
-            defaultextension=".pdf", filetypes=[("PDF", "*.pdf")],
-            initialfile=default_filename(self.result, technical=technical),
-            initialdir=str(Path.home() / "Documents"))
-        if not path:
-            return
-        school = self.school_by_label.get(self.vars["school_name"].get().strip())
-        typed = self.vars["report_name"].get().strip()
-        if school and typed:
-            save_report_name(school.hostname, typed)   # pre-fill it next time this school is picked
-            if self.result.config.school_name == school.report_name:
-                self.result.config.school_name = typed  # name typed after the test ran
+        open_path(path)
+
+    def _show_saved(self):
+        """Open the folder of the last test's school, or the folder with all schools."""
+        folder = self.saved.folder if self.saved else reports_root()
         try:
-            (build_technical_pdf if technical else build_pdf)(self.result, path)
-        except Exception as e:
-            messagebox.showerror(APP_TITLE, f"Could not write the PDF:\n{e}")
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            messagebox.showerror(APP_TITLE, f"Couldn't open {folder}:\n{e}")
             return
-        self.status.configure(text=f"Report saved: {path}")
+        open_path(folder)
 
 
 if __name__ == "__main__":
