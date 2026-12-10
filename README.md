@@ -31,7 +31,7 @@ The first run installs everything it needs (about a minute). After that it opens
 4. Type the school's proper name in **Name on report** (remembered for next time).
 5. Type the iperf server (SSH) password.
 6. Choose UDP or TCP, the duration, the speed per stream and the number of streams. The blue box shows the total.
-7. Click **Run test**. Download and upload update live.
+7. Click **Run test**. The app first checks that the firewall answers, the lab login works and the school answers on port 5201 (the reflection rules). If a check fails, it says what to fix and doesn't run the test. Then download and upload update live. **Stop test** ends a test early.
 8. Click **Save report to PDF** for the school, or **Save technical report** for N4L / the ISP.
 9. Turn the school's test rules off again.
 
@@ -69,6 +69,7 @@ The code is in `src/`:
 | `firewall_monitor.py` | Reads the firewall's interface counters over the PAN-OS API (adapted from a colleague's `panos_wan_bandwidth_monitor.py`) |
 | `report.py` | Chart and PDF reports |
 | `schools.py` | Loads the school list and remembered report names |
+| `preflight.py` | The checks run before each test |
 
 Run it without the launcher:
 

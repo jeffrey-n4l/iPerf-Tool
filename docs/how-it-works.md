@@ -32,7 +32,15 @@ Pick UDP or TCP, how long to run (e.g. 15 seconds), the speed per stream, and th
 
 ### 5. Run the test
 
-Three things happen at the same time:
+First the app checks, in order, stopping at the first problem:
+
+1. **The school's firewall answers.** If not, connect the N4L VPN.
+2. **The lab server login works.** If not, check the password and the VPN.
+3. **The school answers on port 5201.** The lab opens a connection to the school's WAN IP. The school's firewall reflects it back to the lab's iperf3 server, so this tests both at once:
+   - no answer: the school's reflection rules are off;
+   - refused: the reflection works, but iperf3 isn't running in the lab.
+
+If a check fails, the test doesn't run and the app says what to fix. If the checks pass, three things happen at the same time:
 
 - **The app starts reading the school firewall's internet port** every couple of seconds, to count how much traffic arrives and leaves.
 - **The app logs in to the lab's iperf server and starts the test** against the school's WAN IP.

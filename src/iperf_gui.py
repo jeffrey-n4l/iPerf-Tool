@@ -22,6 +22,7 @@ from matplotlib.figure import Figure  # noqa: E402
 from firewall_monitor import (FirewallPoller, FwSample, PanApiError, PanFirewall,  # noqa: E402
                               default_wan, interface_ipv4, loss_breakdown, window_packets, window_stats)
 from iperf_runner import Interval, Summary, TestConfig, TestResult, run_test  # noqa: E402
+from preflight import CHECKS, run_checks  # noqa: E402
 from schools import load_lab_settings, load_report_names, load_schools, save_report_name  # noqa: E402
 from report import build_pdf, build_technical_pdf, default_filename, draw_wan_chart  # noqa: E402
 
@@ -430,11 +431,27 @@ class App(ctk.CTk):
             val.configure(text="—")
             sub.configure(text=" ")
         self._reset_chart()
-        self.status.configure(text=f"Testing {cfg.school_name or cfg.target} for {cfg.duration} s …",
-                              text_color=("gray10", "gray90"))
+        self.check_names = [c.format(port=cfg.port) for c in CHECKS]
+        self.check_states = ["waiting"] * len(self.check_names)
+        self._show_checks()
+
+        def on_check(i, state):
+            self.events.put(("check", (i, state), rid))
 
         def worker():
             try:
+                checks = run_checks(cfg, self.fw, self.fw_wan, on_progress=on_check, cancel=cancel)
+                if not checks.ok:
+                    res = TestResult(cfg, cfg.build_command(), datetime.now(), stopped=checks.stopped,
+                                     error=None if checks.stopped else checks.message)
+                    res.raw.append("Test stopped." if checks.stopped else
+                                   f"✗ {checks.failed_check}: {checks.message}")
+                    self.events.put(("line", res.raw[-1], rid))
+                    self.events.put(("done", res, rid))
+                    return
+                self.events.put(("checks_passed", None, rid))
+                if poller:
+                    poller.start()   # first reading now = baseline before any test traffic
                 res = run_test(cfg, on_line=lambda l: self.events.put(("line", l, rid)),
                                on_event=lambda ev: self.events.put(("event", ev, rid)),
                                on_start=lambda m: self.events.put(("iperf_start", m, rid)),
@@ -444,10 +461,15 @@ class App(ctk.CTk):
                 res = self._failed_result(cfg, f"Unexpected error ({type(e).__name__}: {e}).")
             self.events.put(("done", res, rid))
 
-        if poller:
-            poller.start()   # first reading now = baseline before any test traffic
         self.worker = threading.Thread(target=worker, daemon=True)
         self.worker.start()
+
+    CHECK_MARKS = {"waiting": "·", "running": "…", "ok": "✓", "skipped": "–"}
+
+    def _show_checks(self):
+        parts = [f"{name} {self.CHECK_MARKS.get(st, '')}" for name, st in zip(self.check_names, self.check_states)]
+        self.status.configure(text="Checking before the test:  " + "   ".join(parts),
+                              text_color=("gray10", "gray90"))
 
     def _run_or_stop(self):
         if self.running:
@@ -529,6 +551,19 @@ class App(ctk.CTk):
                         self.cards["fw_in"][1].configure(text="live · arriving at firewall")
                         self.cards["fw_out"][0].configure(text=f"≤ {payload.out_mbps:.1f} Mbps")
                         self.cards["fw_out"][1].configure(text="live · firewall sending (delivered figure at the end)")
+                elif kind == "check":
+                    i, state = payload
+                    self.check_states[i] = state
+                    if self.stop_deadline is None:
+                        self._show_checks()
+                    if state in ("ok", "skipped"):
+                        note = " (skipped: the lab server can't run this check)" if state == "skipped" else ""
+                        self.log.insert("end", f"✓ {self.check_names[i]}{note}\n")
+                elif kind == "checks_passed":
+                    if self.stop_deadline is None:
+                        self.status.configure(
+                            text=f"Checks passed. Testing {self.cfg.school_name or self.cfg.target} "
+                                 f"for {self.cfg.duration} s …", text_color=("gray10", "gray90"))
                 elif kind == "iperf_start":
                     self.t0 = payload
                     self._redraw_chart()
