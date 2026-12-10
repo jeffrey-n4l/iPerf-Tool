@@ -31,7 +31,7 @@ The first run installs everything it needs (about a minute). After that it opens
 4. Type the school's proper name in **Name on report**, and its **plan speed** (download / upload in Mbps). Both are remembered for next time.
 5. Type the iperf server (SSH) password.
 6. Click **Run test**. The app first checks that the firewall answers, the lab login works and the school answers on port 5201 (the reflection rules). If a check fails, it says what to fix and doesn't run the test. Then download and upload update live on the chart. **Stop test** ends a test early.
-7. When it finishes, the box at the top says whether the school gets its plan speed: ✅ 90% of plan or more, ⚠ 70–90%, ❌ under 70%, and where traffic was lost if it's clear.
+7. When it finishes, the box at the top says whether the school gets its plan speed: ✅ 80% of plan or more, ⚠ 60–80%, ❌ under 60%, and where traffic was lost if it's clear.
 8. Click **Save report to PDF** for the school. The verdict is on the report too.
 9. Turn the school's test rules off again.
 

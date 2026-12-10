@@ -17,8 +17,8 @@ SIMPLE_OVERSHOOT = 1.05
 SIMPLE_STREAMS = 8
 SIMPLE_DURATION = 15
 
-MEETS = 0.90       # at or above: meets plan
-BELOW = 0.70       # at or above (and under MEETS): below plan; under this: well below plan
+MEETS = 0.80       # at or above: meets plan
+BELOW = 0.60       # at or above (and under MEETS): below plan; under this: well below plan
 LOSS_WORTH_NAMING = 0.05   # a stage losing at least this share of packets is worth pointing at
 
 
