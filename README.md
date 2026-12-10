@@ -75,6 +75,7 @@ The code is in `src/`:
 | `schools.py` | Loads the school list and remembered report names |
 | `preflight.py` | The checks run before each test |
 | `verdict.py` | Simple-mode test settings and the verdict against the plan |
+| `brand.py` | N4L colours, fonts and logo for the app and the PDFs (logo files in `assets/`) |
 
 Run it without the launcher:
 

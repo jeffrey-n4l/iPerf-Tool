@@ -399,18 +399,18 @@ def loss_breakdown(sent: int, received: int, pw: PacketWindow) -> LossBreakdown:
     """Work out where UDP test packets were lost: before, inside or after the school firewall."""
     fw_in, fw_out = pw.in_packets, pw.out_packets
     stages = [
-        ("before the school firewall — on the way IN (school download direction: ISP / circuit)",
+        ("before the school's firewall, on the way in (the school's download, on the ISP side)",
          1 - min(fw_in, sent) / sent if sent else 0),
-        ("inside the school firewall (packets in but not out)",
+        ("inside the school's firewall (packets came in but didn't go out)",
          1 - min(fw_out, fw_in) / fw_in if fw_in else 0),
-        ("after the school firewall — on the way OUT (school upload direction: ISP / circuit)",
+        ("after the school's firewall, on the way out (the school's upload, on the ISP side)",
          1 - min(received, fw_out) / fw_out if fw_out else 0),
     ]
     worst = max(stages, key=lambda s: s[1])
     if worst[1] < 0.02:
         verdict = "No significant loss at any point along the path."
     else:
-        verdict = (f"Most loss happens {worst[0]}: about {worst[1] * 100:.0f}% of the packets reaching that "
+        verdict = (f"Most loss happens {worst[0]}: about {worst[1] * 100:.0f}% of the packets that reach that "
                    f"point are lost there.")
     note = None
     if fw_in > sent * 1.05 or fw_out > sent * 1.05:

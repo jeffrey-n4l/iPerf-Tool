@@ -19,6 +19,7 @@ matplotlib.use("TkAgg")
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
+import brand  # noqa: E402
 from firewall_monitor import (FirewallPoller, FwSample, PanApiError, PanFirewall,  # noqa: E402
                               default_wan, interface_ipv4, loss_breakdown, window_packets, window_stats)
 from iperf_runner import Interval, Summary, TestConfig, TestResult, run_test  # noqa: E402
@@ -36,16 +37,18 @@ BACKSTOP_SECONDS = 120   # on top of the test duration: connect, handshake, fina
 STOP_GRACE_SECONDS = 5   # after Stop, how long to wait for the test to wind down on its own
 MAX_LISTED = 200       # school dropdown entries shown at once
 HIGH_RATE_MBPS = 2000   # Low-level design: 2 Gbps+ can cause performance issues
-VERDICT_COLORS = {      # (background light, dark), (text light, dark)
-    "ok": (("#dcfce7", "#14532d"), ("#14532d", "#dcfce7")),
-    "warn": (("#fef3c7", "#78350f"), ("#78350f", "#fef3c7")),
-    "bad": (("#fee2e2", "#7f1d1d"), ("#7f1d1d", "#fee2e2")),
-}
+# N4L colours, as (light mode, dark mode). Full plum is too dark to read on the dark background,
+# so dark mode uses the 50% plum tint for text.
+ATTENTION = (brand.PLUM_WEB, brand.PLUM_50)     # errors and warnings (always with ⚠ or a dialog too)
+GOOD = ("gray10", brand.MINT)                   # e.g. "Connected"
+NORMAL = ("gray10", "gray90")
+PANEL = (brand.PLUM_TINT, brand.PLUM_WEB)       # info boxes: pale plum, or plum with white text
 
 
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
+        brand.apply_app_theme(self)
         self.title(APP_TITLE)
         self.geometry("1280x820")
         self.minsize(1100, 700)
@@ -99,6 +102,20 @@ class App(ctk.CTk):
         self.form = form
         self._row = 0
         self.vars: dict[str, ctk.StringVar] = {}
+
+        if brand.LOGO.exists() and brand.LOGO_REVERSED.exists():
+            from PIL import Image
+            # The two files differ in size: scale the white one to the plum one's width (keeping its shape)
+            # and pad the plum one by the odd pixel, so both have the same size.
+            light, dark = Image.open(brand.LOGO).convert("RGBA"), Image.open(brand.LOGO_REVERSED).convert("RGBA")
+            dark = dark.resize((light.width, round(dark.height * light.width / dark.width)), Image.LANCZOS)
+            pad = Image.new("RGBA", dark.size, (0, 0, 0, 0))
+            pad.paste(light, (0, 0))
+            logo = ctk.CTkImage(light_image=pad, dark_image=dark, size=(100, round(100 * dark.height / dark.width)))
+            # Clear space around the logo at least its own height (N4L logo rule).
+            ctk.CTkLabel(form, image=logo, text="").grid(row=self._row, column=0, columnspan=2, sticky="w",
+                                                         padx=6, pady=(6, 42))
+            self._row += 1
 
         ctk.CTkSegmentedButton(form, values=["Simple", "Advanced"], variable=self.mode,
                                command=lambda _v: self._on_mode()).grid(
@@ -158,7 +175,7 @@ class App(ctk.CTk):
 
         # Simple mode: the test is worked out from the plan speed.
         self.simple_summary = ctk.CTkLabel(form, text="", wraplength=320, justify="left", anchor="w",
-                                           fg_color=("#dbeafe", "#1e3a8a"), corner_radius=8)
+                                           fg_color=PANEL, text_color=("black", "white"), corner_radius=8)
         self.simple_summary.grid(row=self._row, column=0, columnspan=2, sticky="ew", padx=6, pady=(14, 4),
                                  ipady=6, ipadx=6)
         self.simple_widgets.append(self.simple_summary)
@@ -195,7 +212,7 @@ class App(ctk.CTk):
         self._entry("streams", "Parallel streams (-P)", "8", adv=True)
 
         self.total_label = ctk.CTkLabel(form, text="", font=ctk.CTkFont(size=15, weight="bold"),
-                                        fg_color=("#dbeafe", "#1e3a8a"), corner_radius=8)
+                                        fg_color=PANEL, text_color=("black", "white"), corner_radius=8)
         self.total_label.grid(row=self._row, column=0, columnspan=2, sticky="ew", padx=6, pady=(4, 10), ipady=6)
         self.adv_widgets.append(self.total_label)
         self._row += 1
@@ -218,7 +235,10 @@ class App(ctk.CTk):
         self.run_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4))
         self.run_btn_colors = (self.run_btn.cget("fg_color"), self.run_btn.cget("hover_color"))
         self.pdf_btn = ctk.CTkButton(btns, text="Save report to PDF", height=40, state="disabled",
-                                     fg_color="#059669", hover_color="#047857", command=self._save_pdf)
+                                     fg_color="transparent", border_width=2,
+                                     border_color=(brand.PLUM_WEB, brand.PLUM_50),
+                                     text_color=(brand.PLUM_WEB, "white"), hover_color=(brand.PLUM_TINT, "gray25"),
+                                     command=self._save_pdf)
         self.pdf_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
         self.tech_btn = ctk.CTkButton(btns, text="Save technical report", height=28, state="disabled",
                                       fg_color="transparent", border_width=1, text_color=("gray20", "gray80"),
@@ -372,10 +392,10 @@ class App(ctk.CTk):
         if wan_ip:
             self.vars["target"].set(wan_ip)
             self.fw_status.configure(text=f"Connected: {fw.hostname} · WAN {wan.name} {wan_ip}",
-                                     text_color="#16a34a")
+                                     text_color=GOOD)
         else:
             self.fw_status.configure(text=f"Connected: {fw.hostname}, but no WAN IP was found on the INTERNET "
-                                          "interface. Type the school WAN IP.", text_color="#d97706")
+                                          "interface. Type the school WAN IP.", text_color=ATTENTION)
 
     def _on_protocol(self):
         udp = self.vars["protocol"].get() == "UDP"
@@ -480,7 +500,7 @@ class App(ctk.CTk):
             self.cards[key] = (val, sub)
 
         dark = ctk.get_appearance_mode() == "Dark"
-        self.fg, self.bg = ("#e5e7eb", "#2b2b2b") if dark else ("#111827", "#ffffff")
+        self.fg, self.bg = ("#e5e7eb", "#2b2b2b") if dark else ("#000000", "#ffffff")
         self.fig = Figure(figsize=(7, 4.2), dpi=100, facecolor=self.bg)
         self._reset_chart()
         self.canvas = FigureCanvasTkAgg(self.fig, master=panel)
@@ -562,7 +582,7 @@ class App(ctk.CTk):
         self.pending = None
         self.poller = poller
         self.t0 = time.monotonic()   # provisional; replaced by the real iperf start time
-        self.run_btn.configure(text=STOP_TEXT, fg_color="#dc2626", hover_color="#b91c1c")
+        self.run_btn.configure(text=STOP_TEXT, fg_color="black", hover_color="gray25")
         self.pdf_btn.configure(state="disabled")
         self.tech_btn.configure(state="disabled")
         self.log.delete("1.0", "end")
@@ -608,7 +628,7 @@ class App(ctk.CTk):
     def _show_checks(self):
         parts = [f"{name} {self.CHECK_MARKS.get(st, '')}" for name, st in zip(self.check_names, self.check_states)]
         self.status.configure(text="Checking before the test:  " + "   ".join(parts),
-                              text_color=("gray10", "gray90"))
+                              text_color=NORMAL)
 
     def _run_or_stop(self):
         if self.running:
@@ -626,7 +646,7 @@ class App(ctk.CTk):
             self.poller.stop()
         self.stop_deadline = time.monotonic() + STOP_GRACE_SECONDS
         self.run_btn.configure(text="Stopping…")
-        self.status.configure(text="Stopping the test…", text_color=("gray10", "gray90"))
+        self.status.configure(text="Stopping the test…", text_color=NORMAL)
 
     def _failed_result(self, cfg: TestConfig, error: str | None, stopped: bool = False) -> TestResult:
         """A result for a test that ended without the worker reporting back."""
@@ -702,7 +722,7 @@ class App(ctk.CTk):
                     if self.stop_deadline is None:
                         self.status.configure(
                             text=f"Checks passed. Testing {self.cfg.school_name or self.cfg.target} "
-                                 f"for {self.cfg.duration} s …", text_color=("gray10", "gray90"))
+                                 f"for {self.cfg.duration} s …", text_color=NORMAL)
                 elif kind == "iperf_start":
                     self.t0 = payload
                     self._redraw_chart()
@@ -710,7 +730,7 @@ class App(ctk.CTk):
                     self._fw_connected(*payload)
                 elif kind == "fw_connect_error":
                     self.fw_connect_btn.configure(state="normal", text="Connect")
-                    self.fw_status.configure(text=payload, text_color="#dc2626")
+                    self.fw_status.configure(text=payload, text_color=ATTENTION)
                 elif kind == "done":
                     if not self.running or self.pending is not None:
                         continue    # the test was already ended by Stop or a backstop
@@ -766,33 +786,33 @@ class App(ctk.CTk):
             self.cards["jitter"][1].configure(text="UDP jitter" if jitters else "TCP retransmits")
 
         if res.stopped:
-            self.status.configure(text="Test stopped. Nothing was saved.", text_color=("gray10", "gray90"))
+            self.status.configure(text="Test stopped. Nothing was saved.", text_color=NORMAL)
             return
         fw_note = self._finish_firewall(res)
         verdict = None if res.error else make_verdict(res, *client_speeds(res))
         if verdict:
-            bg, fg = VERDICT_COLORS[verdict.level]
-            self.verdict_label.configure(text=verdict.text, fg_color=bg, text_color=fg)
+            tint, _accent = brand.VERDICT[verdict.level]
+            self.verdict_label.configure(text=verdict.text, fg_color=tint, text_color="black")
             self.verdict_label.grid()
         if res.error:
-            self.status.configure(text=f"⚠ {res.error}", text_color="#dc2626")
+            self.status.configure(text=f"⚠ {res.error}", text_color=ATTENTION)
             messagebox.showerror(APP_TITLE, res.error)
         elif self._simple() and (fw_note is None or not fw_note[0].startswith("⚠")):
             # The verdict says it all; the packet-loss detail is in Advanced and the technical report.
             self.status.configure(text="Test complete. Save the report to PDF if you need one.",
-                                  text_color=("gray10", "gray90"))
+                                  text_color=NORMAL)
         elif fw_note:
             self.status.configure(text=fw_note[0], text_color=fw_note[1])
         else:
             self.status.configure(text="Test complete. Save a PDF report if you need one.",
-                                  text_color=("gray10", "gray90"))
+                                  text_color=NORMAL)
             no_detail = [s for s in {i.series for i in res.intervals}
                          if sum(1 for i in res.intervals if i.series == s and i.kind == "received") <= 1]
             if no_detail and res.config.direction != "reverse":
                 self.status.configure(
                     text="Test complete. VM-A only reported an average, so the received line is flat. "
                          "Use Reverse (-R) for per-second received figures.",
-                    text_color="#d97706")
+                    text_color=ATTENTION)
         if res.intervals or res.summaries or (res.firewall and res.firewall.samples):
             self.pdf_btn.configure(state="normal")
             self.tech_btn.configure(state="normal")
@@ -823,7 +843,7 @@ class App(ctk.CTk):
                 self.cards["fw_out"][0].configure(text=f"≤ {ws.out_avg:.1f} Mbps")
                 self.cards["fw_out"][1].configure(text="firewall sent (iperf gave no received figure)")
         if cap.error:
-            return f"⚠ {cap.error}", "#d97706"
+            return f"⚠ {cap.error}", ATTENTION
         totals = res.udp_totals()
         pw = window_packets(cap, t0, duration) if t0 is not None else None
         if totals and pw and totals[0] > 0:
@@ -831,9 +851,9 @@ class App(ctk.CTk):
             text = f"Test complete. {lb.verdict}"
             if lb.background_note:
                 text += " (School traffic was also flowing, so firewall counts are approximate.)"
-            return text, ("#d97706" if "Most loss" in lb.verdict else ("gray10", "gray90"))
+            return text, (ATTENTION if "Most loss" in lb.verdict else NORMAL)
         if not ws:
-            return "Test complete, but no firewall samples fell inside the test window.", "#d97706"
+            return "Test complete, but no firewall samples fell inside the test window.", ATTENTION
         return None
 
     def _save_pdf(self, technical: bool = False):

@@ -16,14 +16,16 @@ from reportlab.lib.units import cm  # noqa: E402
 from reportlab.platypus import (Image, Paragraph, Preformatted, SimpleDocTemplate,  # noqa: E402
                                 Spacer, Table, TableStyle, PageBreak)
 
+import brand  # noqa: E402
 from firewall_monitor import FwCapture, loss_breakdown, window_packets, window_stats  # noqa: E402
 from iperf_runner import TestResult  # noqa: E402
 
-VERDICT_PDF = {   # background, border, text
-    "ok": ("#dcfce7", "#16a34a", "#14532d"),
-    "warn": ("#fef3c7", "#d97706", "#78350f"),
-    "bad": ("#fee2e2", "#dc2626", "#7f1d1d"),
-}
+from matplotlib import font_manager  # noqa: E402
+
+_fonts = {f.name for f in font_manager.fontManager.ttflist}
+matplotlib.rcParams["font.family"] = next((f for f in ("Open Sans", "Arial") if f in _fonts), "DejaVu Sans")
+
+GREY_TEXT = "#77787b"   # N4L's grey for secondary headings and small print
 
 
 def _verdict(result: TestResult):
@@ -36,9 +38,8 @@ def _verdict_box(result: TestResult, width: float, body_style):
     v = _verdict(result)
     if not v:
         return None
-    bg, border, ink = VERDICT_PDF[v.level]
-    style = ParagraphStyle("verdict", parent=body_style, fontSize=11, leading=15,
-                           textColor=colors.HexColor(ink))
+    bg, border = brand.VERDICT[v.level]
+    style = ParagraphStyle("verdict", parent=body_style, fontSize=11, leading=15, textColor=colors.black)
     box = Table([[Paragraph(f"<b>{v.headline}.</b> {v.detail}", style)]], colWidths=[width])
     box.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)),
@@ -48,8 +49,6 @@ def _verdict_box(result: TestResult, width: float, body_style):
     ]))
     return box
 
-COLORS = {"down": "#73bf69", "up": "#f2cc0c"}          # green / yellow, like the NMS graphs
-CLIENT_COLORS = {"down": "#3f9a3a", "up": "#c98a00"}   # darker versions that read well on white paper
 
 
 def _mbps_axis(ax, fg: str) -> None:
@@ -60,7 +59,7 @@ def _mbps_axis(ax, fg: str) -> None:
     ax.tick_params(colors=fg, labelsize=8)
     for s in ax.spines.values():
         s.set_visible(False)
-    ax.grid(color="#6b7280", alpha=0.25, linewidth=0.6)
+    ax.grid(color=brand.GREY_25, alpha=0.6, linewidth=0.6)
 
 
 def upload_points(intervals, factor: float = 1.0) -> tuple[list[float], list[float], bool]:
@@ -119,16 +118,16 @@ def aligned_series(intervals, cap: FwCapture | None, t0: float | None, duration:
 
 
 def draw_wan_chart(ax, intervals, cap: FwCapture | None, t0: float | None, duration: float,
-                   fg: str = "#111827", bg: str = "#ffffff", factor: float = 1.0, client: bool = False) -> None:
+                   fg: str = "#000000", bg: str = "#ffffff", factor: float = 1.0, client: bool = False) -> None:
     """School download (above zero, from the firewall) and upload (below zero, delivered to the lab).
 
     client=True: a clean version for client reports (no link-speed line, no technical labels).
     """
     ax.clear()
     ax.set_facecolor(bg)
-    col = CLIENT_COLORS if client else COLORS
+    col = brand.CHART_DARK if bg.lower() not in ("#ffffff", "white") else brand.CHART
     if (t0 is not None or intervals) and not client:
-        ax.axvspan(0, duration, color="#9ca3af", alpha=0.08, linewidth=0)
+        ax.axvspan(0, duration, color=brand.GREY_50, alpha=0.08, linewidth=0)
 
     dx, dy, ux, uy, up_avg = aligned_series(intervals, cap, t0, duration, factor)
     peak = 0.0
@@ -150,14 +149,14 @@ def draw_wan_chart(ax, intervals, cap: FwCapture | None, t0: float | None, durat
 
     if not dx and not ux:
         msg = ("Waiting for data…" if (cap or intervals) else "Run a test to see download and upload")
-        ax.text(0.5, 0.5, msg, transform=ax.transAxes, ha="center", va="center", color="#9ca3af", fontsize=9)
+        ax.text(0.5, 0.5, msg, transform=ax.transAxes, ha="center", va="center", color=brand.GREY_50, fontsize=9)
     elif not dx and not client:
         ax.text(0.5, 0.75, "Download needs the school firewall measurement", transform=ax.transAxes,
-                ha="center", va="center", color="#9ca3af", fontsize=8)
+                ha="center", va="center", color=brand.GREY_50, fontsize=8)
 
     top = peak * 1.25 if peak > 0 else 10
     ax.set_ylim(0 if single else -top, top)
-    ax.axhline(0, color="#6b7280", linewidth=0.8)
+    ax.axhline(0, color=brand.GREY_50, linewidth=0.8)
     if not client:
         ax.text(0.003, 0.97, "▲ Download", transform=ax.transAxes, ha="left", va="top", fontsize=8,
                 color=col["down"])
@@ -190,17 +189,26 @@ def default_filename(result: TestResult, technical: bool = False) -> str:
     safe = re.sub(r"[^A-Za-z0-9._ -]+", "", name).strip() or "School"
     if technical:
         return f"N4L_iperf_{safe.replace(' ', '_')}_{result.started:%Y-%m-%d_%H%M}_technical.pdf"
-    return f"N4L iPerf Test Results - {safe} - {result.started:%d %b %Y}.pdf"
+    return f"N4L iPerf test results - {safe} - {result.started:%d %b %Y}.pdf"
 
 
 # ---------------------------------------------------------------- client report
 
-NAVY = colors.HexColor("#0f2a44")
-DOWN = colors.HexColor("#3f9a3a")
-UP = colors.HexColor("#c98a00")
-INK = colors.HexColor("#1f2937")
-MUTED = colors.HexColor("#6b7280")
-LINE = colors.HexColor("#e5e7eb")
+PLUM = colors.HexColor(brand.PLUM)
+DOWN = colors.HexColor(brand.CHART["down"])
+UP = colors.HexColor(brand.CHART["up"])
+INK = colors.black
+MUTED = colors.HexColor(GREY_TEXT)
+LINE = colors.HexColor(brand.GREY_25)
+
+
+def _logo(width: float):
+    """N4L logo at the given width, or None if the file is missing."""
+    if not brand.LOGO.exists():
+        return None
+    img = Image(str(brand.LOGO), width=width, height=width * 167 / 398)
+    img.hAlign = "LEFT"
+    return img
 
 
 def _speed_text(mbps: float) -> tuple[str, str]:
@@ -228,37 +236,40 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
     school = cfg.school_name or "School"
     fw_name = result.firewall.hostname if result.firewall else ""
     styles = getSampleStyleSheet()
-    ps = lambda name, **kw: ParagraphStyle(name, parent=styles["Normal"], **kw)  # noqa: E731
-    title = ps("t", fontName="Helvetica-Bold", fontSize=22, leading=26, textColor=colors.white)
-    sub = ps("s", fontSize=11, leading=15, textColor=colors.HexColor("#c7d2de"))
-    label = ps("l", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=MUTED, alignment=TA_CENTER)
-    big = ps("b", fontName="Helvetica-Bold", fontSize=40, leading=44, alignment=TA_CENTER)
-    unit = ps("u", fontName="Helvetica", fontSize=14, leading=18, textColor=MUTED, alignment=TA_CENTER)
+    reg, bold = brand.pdf_fonts()
+    ps = lambda name, **kw: ParagraphStyle(name, parent=styles["Normal"], **{"fontName": reg, **kw})  # noqa: E731
+    title = ps("t", fontName=bold, fontSize=24, leading=28, textColor=PLUM)
+    sub = ps("s", fontSize=11, leading=15, textColor=INK)
+    label = ps("l", fontName=bold, fontSize=10, leading=12, textColor=MUTED, alignment=TA_CENTER)
+    big = ps("b", fontName=bold, fontSize=40, leading=44, alignment=TA_CENTER)
+    unit = ps("u", fontSize=14, leading=18, textColor=MUTED, alignment=TA_CENTER)
     small = ps("sm", fontSize=9, leading=12, textColor=MUTED, alignment=TA_CENTER)
-    h2 = ps("h2", fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=INK, spaceBefore=6)
+    h2 = ps("h2", fontName=bold, fontSize=14, leading=17, textColor=PLUM, spaceBefore=6)
     body = ps("body", fontSize=9.5, leading=13.5, textColor=INK, alignment=TA_LEFT)
 
     width = A4[0] - 3.6 * cm
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.8 * cm,
-                            title=f"{fw_name or school} – N4L iPerf Test Results")
+                            title=f"{fw_name or school} – N4L iPerf test results")
 
-    # Header: small "N4L iPerf Test Results" label, the report name as the title, then firewall name and date.
+    # Header: small "N4L iPerf test results" label, the report name as the title, then firewall name and date.
     named = school not in ("School", fw_name)
-    heading = school if named else (fw_name or "N4L iPerf Test Results")
-    title.fontSize = min(22.0, (width - 40) / stringWidth(heading, "Helvetica-Bold", 1))
+    heading = school if named else (fw_name or "N4L iPerf test results")
+    title.fontSize = min(24.0, width / stringWidth(heading, bold, 1))
     title.leading = title.fontSize + 4
-    eyebrow = ParagraphStyle("eyebrow", parent=sub, fontName="Helvetica-Bold", fontSize=9, leading=12,
-                             textColor=colors.HexColor("#8fb3d9"))
-    when = (f"{result.started:%A} {result.started.day} {result.started:%B %Y}, "
-            f"{result.started.hour % 12 or 12}:{result.started:%M %p}")
+    eyebrow = ParagraphStyle("eyebrow", parent=sub, fontName=bold, fontSize=9, leading=12, textColor=MUTED)
+    t = result.started   # N4L style: "Friday 11 December 2026, 10:30am"
+    when = f"{t:%A} {t.day} {t:%B %Y}, {t.hour % 12 or 12}:{t:%M}{'am' if t.hour < 12 else 'pm'}"
     subtitle = f"{fw_name} &nbsp;·&nbsp; {when}" if (named and fw_name) else when
-    header = Table([[Paragraph("N4L IPERF TEST RESULTS", eyebrow)], [Paragraph(heading, title)],
+    # The N4L logo top left, with clear space below it the height of the logo.
+    logo_w = 3.4 * cm
+    logo = _logo(logo_w)
+    header = Table([[Paragraph("N4L iPerf test results", eyebrow)], [Paragraph(heading, title)],
                     [Paragraph(subtitle, sub)]], colWidths=[width])
     header.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), NAVY),
-        ("LEFTPADDING", (0, 0), (-1, -1), 18), ("RIGHTPADDING", (0, 0), (-1, -1), 18),
-        ("TOPPADDING", (0, 0), (-1, 0), 18), ("BOTTOMPADDING", (0, -1), (-1, -1), 16),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, -1), (-1, -1), 12),
+        ("LINEBELOW", (0, -1), (-1, -1), 2, PLUM),
     ]))
 
     down, up = client_speeds(result)
@@ -270,6 +281,7 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
         return f"{mbps / plan * 100:.0f}% of the {plan_text} plan"
 
     def tile(name: str, mbps: float | None, colour, caption: str):
+        colour = PLUM if colour == DOWN else INK   # numbers: plum or black; mint is only for the bar
         if mbps is None:
             value, u = "—", "not measured"
         else:
@@ -296,7 +308,7 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
             ("LINEABOVE", (0, 0), (0, 0), 4, DOWN), ("LINEABOVE", (2, 0), (2, 0), 4, UP),
         ]))
 
-    story = [header, Spacer(1, 0.6 * cm)]
+    story = ([logo, Spacer(1, logo_w * 167 / 398)] if logo else []) + [header, Spacer(1, 0.6 * cm)]
     box = _verdict_box(result, width, body)
     if box:
         story += [box, Spacer(1, 0.5 * cm)]
@@ -308,19 +320,20 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
                         width=width, height=width * 3.0 / 7.4),
                   Spacer(1, 2)]
         if down is not None:
-            story.append(Paragraph("<font color='#3f9a3a'>■</font> Download (above the line) &nbsp;&nbsp; "
-                                   "<font color='#c98a00'>■</font> Upload (below the line)", small))
+            story.append(Paragraph(f"<font color='{brand.CHART['down']}'>■</font> Download (above the line) "
+                                   f"&nbsp;&nbsp; <font color='{brand.CHART['up']}'>■</font> Upload (below the line)",
+                                   small))
         story.append(Spacer(1, 0.6 * cm))
 
     if result.error:
-        story += [Spacer(1, 8), Paragraph("<font color='#b91c1c'>Note: the test did not complete normally, so "
+        story += [Spacer(1, 8), Paragraph(f"<font color='{brand.PLUM}'>Note: the test did not complete normally, so "
                                           "these figures may be incomplete.</font>", body)]
 
     def footer(canvas, _doc):
         canvas.saveState()
         canvas.setStrokeColor(LINE)
         canvas.line(1.8 * cm, 1.3 * cm, A4[0] - 1.8 * cm, 1.3 * cm)
-        canvas.setFont("Helvetica", 8)
+        canvas.setFont(reg, 8)
         canvas.setFillColor(MUTED)
         canvas.drawString(1.8 * cm, 0.9 * cm, f"{fw_name or school} · N4L iPerf Tool")
         canvas.drawRightString(A4[0] - 1.8 * cm, 0.9 * cm, f"{result.started:%d %B %Y}")
@@ -331,28 +344,57 @@ def build_pdf(result: TestResult, path: str | Path) -> None:
 
 # ---------------------------------------------------------------- technical report
 
+def _branded_styles():
+    """reportlab's sample styles in N4L fonts: plum title and main headings, grey sub-headings."""
+    styles = getSampleStyleSheet()
+    reg, bold = brand.pdf_fonts()
+    for name in ("Normal", "BodyText"):
+        styles[name].fontName = reg
+    styles["Title"].fontName, styles["Title"].textColor = bold, PLUM
+    styles["Title"].fontSize, styles["Title"].leading, styles["Title"].alignment = 22, 26, 0
+    styles["Heading2"].fontName, styles["Heading2"].textColor, styles["Heading2"].fontSize = bold, PLUM, 14
+    styles["Heading3"].fontName, styles["Heading3"].textColor = bold, colors.HexColor(GREY_TEXT)
+    return styles
+
+
+def _head_style(size: float) -> TableStyle:
+    """Table with a plum header row."""
+    reg, bold = brand.pdf_fonts()
+    return TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.4, LINE),
+        ("BACKGROUND", (0, 0), (-1, 0), PLUM),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, -1), reg),
+        ("FONTNAME", (0, 0), (-1, 0), bold),
+        ("FONTSIZE", (0, 0), (-1, -1), size),
+    ])
+
+
 def build_technical_pdf(result: TestResult, path: str | Path) -> None:
     cfg = result.config
-    styles = getSampleStyleSheet()
+    styles = _branded_styles()
+    reg, bold = brand.pdf_fonts()
     mono = ParagraphStyle("mono", parent=styles["Code"], fontSize=7, leading=8.5)
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
                             topMargin=1.5 * cm, bottomMargin=1.5 * cm,
                             title=f"N4L iPerf technical report – {cfg.school_name or cfg.target}")
     grid = TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f3f4f6")),
+        ("GRID", (0, 0), (-1, -1), 0.4, LINE),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor(brand.LIGHT_GREY)),
+        ("FONTNAME", (0, 0), (-1, -1), reg),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ])
-    story = [
-        Paragraph("N4L iPerf Tool – Technical Report", styles["Title"]),
+    logo = _logo(3.0 * cm)
+    story = ([logo, Spacer(1, 3.0 * cm * 167 / 398)] if logo else []) + [
+        Paragraph("N4L iPerf Tool – technical report", styles["Title"]),
         Paragraph(f"<b>{cfg.school_name or 'School'}</b> &nbsp;·&nbsp; {cfg.target} &nbsp;·&nbsp; "
-                  f"{result.started:%d %b %Y, %H:%M}", styles["Normal"]),
+                  f"{result.started.day} {result.started:%B %Y}, {result.started:%H:%M}", styles["Normal"]),
         Spacer(1, 0.4 * cm),
     ]
 
     if result.error:
-        story += [Paragraph(f"<font color='#b91c1c'><b>Test error:</b> {result.error}</font>",
+        story += [Paragraph(f"<font color='{brand.PLUM}'><b>Test error:</b> {result.error}</font>",
                             styles["Normal"]), Spacer(1, 0.3 * cm)]
     box = _verdict_box(result, 17 * cm, styles["Normal"])
     if box:
@@ -374,19 +416,14 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
     if len(rows) == 1:
         rows.append(["No summary", "—", "—", "—", "—", "—"])
     t = Table(rows, hAlign="LEFT")
-    t.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
-    ]))
+    t.setStyle(_head_style(9))
     note = ("Test traffic is reflected by the school's Palo Alto firewall (WAN in → WAN out), so each flow "
             "crosses the school's WAN link once inbound and once outbound. Throughput is therefore a combined "
             "loop figure (limited by the slower direction), not an independent download or upload result.")
     if cfg.direction == "both":
         note += " With --bidir, both flows share each direction of the link, so each flow shows roughly half."
     story += [t, Spacer(1, 0.2 * cm),
-              Paragraph(f"<font size=8 color='#4b5563'>{note}</font>", styles["Normal"]),
+              Paragraph(f"<font size=8 color='{GREY_TEXT}'>{note}</font>", styles["Normal"]),
               Spacer(1, 0.4 * cm)]
 
     if result.intervals or result.firewall:
@@ -424,11 +461,7 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
         rows += [[f"{s.mono - t0:.1f}", f"{s.in_mbps:.1f}", f"{s.out_mbps:.1f}",
                   f"{s.in_pps:,.0f}", f"{s.out_pps:,.0f}", str(s.in_drops)] for s in cap.samples]
         st = Table(rows, hAlign="LEFT", repeatRows=1)
-        st.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#d1d5db")),
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5), ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
-        ]))
+        st.setStyle(TableStyle(list(_head_style(7.5).getCommands()) + [("ALIGN", (0, 0), (-1, -1), "RIGHT")]))
         story += [PageBreak(), Paragraph("Firewall samples (time 0 = iperf3 start)", styles["Heading2"]), st]
     story += [PageBreak(), Paragraph("Raw iperf3 output", styles["Heading2"]),
               Preformatted("\n".join(result.raw), mono)]
@@ -438,12 +471,7 @@ def build_technical_pdf(result: TestResult, path: str | Path) -> None:
 def _firewall_section(result: TestResult, styles) -> list:
     cap: FwCapture = result.firewall
     t0, duration = result.iperf_start_mono, result.config.duration
-    head = TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
-    ])
+    head = _head_style(9)
     iface = cap.interface
     out = [Paragraph("Measured on the school firewall", styles["Heading2"]),
            Paragraph(f"<font size=9>{cap.hostname} ({cap.host}) · interface <b>{iface.name}</b>"
@@ -452,7 +480,7 @@ def _firewall_section(result: TestResult, styles) -> list:
                      f" · sampled every {cap.interval:g} s</font>", styles["Normal"]),
            Spacer(1, 0.2 * cm)]
     if cap.error:
-        out += [Paragraph(f"<font color='#b91c1c'><b>Firewall polling error:</b> {cap.error}</font>",
+        out += [Paragraph(f"<font color='{brand.PLUM}'><b>Firewall polling error:</b> {cap.error}</font>",
                           styles["Normal"]), Spacer(1, 0.2 * cm)]
     ws = window_stats(cap, t0, duration) if t0 is not None else None
     if ws:
@@ -461,16 +489,17 @@ def _firewall_section(result: TestResult, styles) -> list:
                                f"{v:.1f} Mbps" + (f" ({v / link * 100:.0f}% of link)" if link else ""))
         delivered = result.delivered_wire_mbps()
         rows = [["", "Average during test", "Peak / note", "Source"],
-                ["School download — arrived at the firewall", f"{ws.in_avg:.1f} Mbps",
+                ["School download – arrived at the firewall", f"{ws.in_avg:.1f} Mbps",
                  peak(ws.in_peak, ws.in_peak_artefact), "Firewall WAN in"],
                 ["Sent back out by the firewall", f"{ws.out_avg:.1f} Mbps",
                  peak(ws.out_peak, ws.out_peak_artefact), "Firewall WAN out"]]
         if delivered is not None:
             share = f"{min(delivered / ws.out_avg, 1) * 100:.0f}% of what the firewall sent" if ws.out_avg else "—"
-            rows.append(["School upload — delivered to the lab", f"{delivered:.1f} Mbps", share,
+            rows.append(["School upload – delivered to the lab", f"{delivered:.1f} Mbps", share,
                          f"iperf3 received ({result.received_mbps():.1f} payload)"])
         t = Table(rows, hAlign="LEFT")
         t.setStyle(head)
+        t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 8.5)]))   # fits the page width
         notes = ["Download is measured on the firewall's WAN port. The firewall can push traffic onto its port "
                  "faster than the ISP's upload limit; the excess is dropped after the firewall, so the upload "
                  "figure is what actually reached the lab."]
@@ -485,7 +514,7 @@ def _firewall_section(result: TestResult, styles) -> list:
             notes.append("* A sample above the link speed is a timing artefact (uneven sample spacing), not a "
                          "real peak; use the average.")
         out += [t, Spacer(1, 0.15 * cm),
-                Paragraph(f"<font size=8 color='#4b5563'>{' '.join(notes)}</font>", styles["Normal"]),
+                Paragraph(f"<font size=8 color='{GREY_TEXT}'>{' '.join(notes)}</font>", styles["Normal"]),
                 Spacer(1, 0.3 * cm)]
     else:
         out += [Paragraph("No firewall samples fell inside the test window.", styles["Normal"])]
@@ -503,6 +532,6 @@ def _firewall_section(result: TestResult, styles) -> list:
         extra = f"Firewall WAN drops during the window: {pw.in_drops:,}, receive errors: {pw.in_errors:,}."
         if lb.background_note:
             extra += " " + lb.background_note
-        out += [Paragraph(f"<font size=8 color='#4b5563'>{extra}</font>", styles["Normal"]),
+        out += [Paragraph(f"<font size=8 color='{GREY_TEXT}'>{extra}</font>", styles["Normal"]),
                 Spacer(1, 0.4 * cm)]
     return out
